@@ -1,14 +1,17 @@
 {
-  "name": "acpc-intro",
+  "name": "acpc-movement-frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:live": "vite --mode live",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:browser": "node tests/verify.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "typescript": "^5.9.3",
     "vite": "^8.4.0"
   }

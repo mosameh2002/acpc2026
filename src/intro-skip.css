@@ -1,0 +1,21 @@
+/* Skip the cinematic entrance without changing the approved role screen. */
+.intro.skipped::before,
+.intro.skipped .stage,
+.intro.skipped .stage *,
+.intro.skipped .particles i {
+  animation: none;
+}
+
+.intro.skipped .login-preview {
+  animation: none;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+
+.intro.skipped .roles > button {
+  animation: none;
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
