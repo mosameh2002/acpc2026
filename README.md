@@ -44,6 +44,16 @@ Deployment uses only two repositories: this frontend and [ACPC26BE](https://gith
 
 The browser uses relative `/api/...` URLs, so no API hostname is compiled into the JavaScript. Follow the backend setup for HTTPS, data import, backups and the initial Admin account. Vite's development server is not the production server.
 
+### Hosting the frontend on Vercel (optional)
+
+The backend needs an always-on server: it keeps sign-in sessions, sends push notifications in the background and owns its PostgreSQL database. Deploy it first with its own README and note its HTTPS address. Then import this repository in Vercel (framework preset: Vite) and add one environment variable before deploying:
+
+```text
+VITE_API_URL=https://mc.example.com
+```
+
+Use the backend's real address, without `/api`. The value is compiled into the site, so redeploy after changing it. The browser calls the backend directly. Do not proxy `/api` through Vercel: every open dashboard polls every two seconds and would quickly use up the Hobby plan's monthly requests.
+
 ## Notifications
 
 Each role has an in-app inbox with unread counts. Device notifications require HTTPS, a supported browser and an explicit click on Enable notifications. On iPhone/iPad (16.4+), add the website to the Home Screen from Safari and open that icon before enabling notifications. The interface explains blocked permissions and unsupported browsers; in-app updates remain available.

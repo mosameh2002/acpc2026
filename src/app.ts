@@ -12,6 +12,8 @@ type InboxNotification = { id: string; title: string; body: string; kind: string
 type State = { people: Person[]; requests: Movement[]; emergency: boolean; notifications?: InboxNotification[]; unreadNotificationCount?: number }
 type Login = { person: Person; token: string }
 const app = document.querySelector<HTMLDivElement>('#app')!
+// Empty when the backend serves this site; set only when the site is hosted separately, e.g. on Vercel.
+const apiBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
 const names = { admin: 'Admin', usher: 'Usher', volunteer: 'MC Volunteer' }
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const date = (value: string) => new Date(value).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium' })
@@ -38,7 +40,7 @@ class ApiError extends Error {
 async function api<T>(path: string, method = 'GET', body?: unknown, token = login?.token): Promise<T> {
   let response: Response
   try {
-    response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: 'no-store', signal: AbortSignal.timeout(10000) })
+    response = await fetch(`${apiBase}${path}`, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: 'no-store', signal: AbortSignal.timeout(10000) })
   } catch { throw new ApiError('Cannot reach the server. Check your connection and try again.', 0) }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(result.error || 'Unable to save the change. Please try again.', response.status)
