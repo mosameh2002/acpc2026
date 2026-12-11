@@ -3,12 +3,16 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "vite",
     "dev:live": "vite --mode live",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test:browser": "node tests/verify.mjs"
+    "test:browser": "node tests/verify.mjs",
+    "test:responsive": "node tests/responsive.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

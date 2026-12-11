@@ -22,3 +22,14 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local configuration, generated reports and recovery copies
+.env
+.env.*
+!.env.example
+coverage/
+playwright-report/
+test-results/
+.recovery/
+src/main-before-restore.ts
+src/style-before-restore.css

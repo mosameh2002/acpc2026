@@ -5,12 +5,18 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
+import { browserOptions } from './browser.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const temporary = await mkdtemp(path.join(tmpdir(), 'acpc-browser-test-'))
 const artifacts = path.join(root, '.recovery/verification')
 await mkdir(artifacts, { recursive: true })
-const original = await readFile(path.join(root, 'acpc-movement-backend/data.json'), 'utf8')
+const productionDataFile = path.join(root, 'acpc-movement-backend/data.json')
+const readOriginalData = () => readFile(productionDataFile, 'utf8').catch((error) => {
+  if (error.code === 'ENOENT') return null
+  throw error
+})
+const original = await readOriginalData()
 const people = [
   { id: 'admin', name: 'Test Admin', role: 'admin', gender: 'Male', passcode: '919191', available: true },
   { id: 'usher', name: 'Test Usher', role: 'usher', gender: 'Male', passcode: '818181', available: true },
@@ -27,7 +33,7 @@ try {
     child.stdout.on('data', (chunk) => { const found = chunk.toString().match(/http:\/\/localhost:\d+/); if (found) { clearTimeout(timeout); resolve(found[0]) } })
     child.once('exit', (code) => { clearTimeout(timeout); reject(new Error(`Backend exited ${code}`)) })
   })
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] })
+  browser = await chromium.launch({ ...browserOptions, args: ['--autoplay-policy=no-user-gesture-required'] })
   const errors = []
   const visual = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   await visual.addInitScript(() => {
@@ -310,7 +316,7 @@ try {
   await expect(usher.locator('.live-dot')).toHaveText('Live')
   await expect(usher.locator('dialog')).toHaveCount(0)
   assert.deepEqual(errors, [])
-  assert.equal(await readFile(path.join(root, 'acpc-movement-backend/data.json'), 'utf8'), original)
+  assert.equal(await readOriginalData(), original)
   console.log('PASS logout, no browser exceptions, production data unchanged')
 } finally {
   await browser?.close()

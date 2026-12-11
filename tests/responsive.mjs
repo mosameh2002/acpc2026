@@ -2,6 +2,7 @@ import { chromium, expect } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { browserOptions } from './browser.mjs'
 
 // Every API call is fulfilled locally. This visual audit never touches live data.
 const url = process.env.ACPC_TEST_URL || 'http://localhost:5173'
@@ -24,7 +25,7 @@ const requests = Array.from({ length: 4 }, (_, index) => ({
   events: [{ type: 'Request created', at: '2026-12-09T14:20:00.000Z', by: longName }, { type: 'Assigned automatically', at: '2026-12-09T14:20:00.000Z', by: 'System' }],
 }))
 const reports = [], errors = []
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
+const browser = await chromium.launch(browserOptions)
 async function inspect(page, screen, width, height) {
   await page.setViewportSize({ width, height })
   await page.evaluate(() => document.fonts.ready)
@@ -140,7 +141,7 @@ try {
   await writeFile(path.join(artifacts, 'report.json'), JSON.stringify({ reports, errors }, null, 2))
   const issues = reports.filter((item) => item.pageOverflow > 1 || item.dialogOverflow > 1 || item.protrusions.length || item.actionsReachable === false)
   console.log(`Audited ${reports.length} viewport/screen combinations; ${issues.length} overflow findings; ${errors.length} browser exceptions.`)
-  if (process.env.ACPC_RESPONSIVE_STRICT === '1' && (issues.length || errors.length)) process.exitCode = 1
+  if (issues.length || errors.length) process.exitCode = 1
 } finally {
   await browser.close()
 }
