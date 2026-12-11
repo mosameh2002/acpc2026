@@ -23,7 +23,7 @@ const active = (item: Movement) => !['done', 'cancelled'].includes(item.status)
 const requestNeed = (item: Movement) => item.need === 'Wudhu' || (item.need === 'Prayer' && item.needsWudhu) ? 'Prayer + Wudhu' : item.need
 let db: State = { people: [], requests: [], emergency: false }
 let login: Login | null = null
-let intro: ReturnType<typeof mountIntro>
+let intro: ReturnType<typeof mountIntro> | undefined
 let timer: ReturnType<typeof setInterval> | undefined
 let syncing: Promise<void> | undefined
 let signature = ''
@@ -62,7 +62,19 @@ function notice(message: string, error = false, notificationId?: string) {
   while (region.children.length > 3) region.firstElementChild?.remove()
   setTimeout(() => element.remove(), error ? 12000 : 8000)
 }
+// Keeps this device signed in across refreshes until logout or until the server ends the session.
+const sessionKey = 'acpc-session'
+function savedLogin(): Login | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(sessionKey) || 'null') as Login | null
+    return saved && typeof saved.token === 'string' && saved.person?.id && Object.hasOwn(names, saved.person.role) ? saved : null
+  } catch { return null }
+}
+function rememberLogin(value: Login) { try { localStorage.setItem(sessionKey, JSON.stringify(value)) } catch { /* Stay signed in for this visit only. */ } }
+// Another tab may have signed in since; only forget the session that ended.
+function forgetLogin(token?: string) { try { if (savedLogin()?.token === token) localStorage.removeItem(sessionKey) } catch { /* Nothing was saved. */ } }
 function reset() {
+  forgetLogin(login?.token)
   deviceNotifications?.destroy(); deviceNotifications = undefined
   notificationsLoaded = false; knownNotifications = new Set(); wasOffline = false
   document.querySelector('.notice-region')?.remove()
@@ -81,25 +93,28 @@ function showLogin(role: Role) {
   const input = form.querySelector<HTMLInputElement>('#passcode')!
   const submit = form.querySelector<HTMLButtonElement>('#submit-login')!
   const back = form.querySelector<HTMLButtonElement>('#cancel-login')!
-  back.onclick = () => intro.showRoles()
+  back.onclick = () => intro?.showRoles()
   input.focus({ preventScroll: true })
   form.onsubmit = async (event) => {
     event.preventDefault(); if (submit.disabled) return
     submit.disabled = back.disabled = true; submit.textContent = 'Signing in…'
     form.querySelector('#login-error')!.textContent = ''
     try {
-      login = await api<Login>('/api/login', 'POST', { role, passcode: input.value.trim() })
-      intro.destroy(); render(); await sync()
-      if (login) {
-        const token = login.token
-        deviceNotifications = mountDeviceNotifications(app.querySelector<HTMLElement>('#device-notifications')!, { personId: login.person.id, api: <T>(path: string, method?: string, body?: unknown) => api<T>(path, method, body, token), onMessage: () => { void sync() }, onNotice: notice })
-        timer = setInterval(() => { if (document.visibilityState === 'visible') void sync() }, syncSeconds * 1000)
-        const welcome = instructions()
-        if (location.hash === '#notifications') { if (welcome) welcome.addEventListener('close', showNotifications, { once: true }); else showNotifications() }
-      }
+      const signedIn = await api<Login>('/api/login', 'POST', { role, passcode: input.value.trim() })
+      rememberLogin(signedIn); await openDashboard(signedIn)
     } catch (error) { form.querySelector('#login-error')!.textContent = error instanceof Error ? error.message : 'Unable to sign in'; input.select() }
     finally { submit.disabled = back.disabled = false; submit.textContent = 'Login' }
   }
+}
+async function openDashboard(session: Login) {
+  login = session
+  intro?.destroy(); intro = undefined; render(); await sync()
+  if (login?.token !== session.token) return
+  const token = session.token
+  deviceNotifications = mountDeviceNotifications(app.querySelector<HTMLElement>('#device-notifications')!, { personId: session.person.id, api: <T>(path: string, method?: string, body?: unknown) => api<T>(path, method, body, token), onMessage: () => { void sync() }, onNotice: notice })
+  timer = setInterval(() => { if (document.visibilityState === 'visible') void sync() }, syncSeconds * 1000)
+  const welcome = instructions()
+  if (location.hash === '#notifications') { if (welcome) welcome.addEventListener('close', showNotifications, { once: true }); else showNotifications() }
 }
 function modal(title: string, content: string, confirm = 'Continue', action?: (form: HTMLFormElement) => Promise<void | false> | void | false) {
   document.querySelector('dialog')?.remove()
@@ -403,4 +418,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   history.replaceState(null, '', '/#notifications')
   if (login && !document.querySelector('dialog[open]')) { void sync(); showNotifications() }
 })
-reset()
+const saved = savedLogin()
+if (saved) void openDashboard(saved)
+else reset()

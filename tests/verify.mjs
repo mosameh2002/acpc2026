@@ -364,6 +364,27 @@ try {
     await context.close()
   }
   console.log('PASS simulated iPhone installation guidance, unsupported and denied permission states, explicit opt-in and opt-out')
+  {
+    const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } })
+    let page = await context.newPage(); page.on('pageerror', (error) => errors.push(error.message))
+    const open = async () => { await page.goto(url); await page.waitForLoadState() }
+    const enter = async () => { await page.getByRole('button', { name: 'Admin', exact: true }).click(); await page.locator('#passcode').fill('919191'); await page.locator('#submit-login').click(); await expect(page.locator('.live-dot')).toHaveText('Live') }
+    await open(); await enter()
+    await page.reload(); await expect(page.locator('.live-dot')).toHaveText('Live'); await expect(page.locator('.intro')).toHaveCount(0)
+    await page.close(); page = await context.newPage(); page.on('pageerror', (error) => errors.push(error.message))
+    await open(); await expect(page.locator('#stats')).toBeVisible(); await expect(page.locator('.live-dot')).toHaveText('Live')
+    await page.route('**/api/state', (route) => route.abort()); await page.reload()
+    await expect(page.locator('.live-dot')).toHaveText('Reconnecting…'); await page.unroute('**/api/state')
+    await expect(page.locator('.live-dot')).toHaveText('Live')
+    await page.locator('[data-action=logout]').click(); await expect(page.getByRole('button', { name: 'Admin', exact: true })).toBeVisible()
+    await page.reload(); await expect(page.locator('.dashboard-shell')).toHaveCount(0); await enter()
+    await page.evaluate(() => { const saved = JSON.parse(localStorage.getItem('acpc-session')); localStorage.setItem('acpc-session', JSON.stringify({ ...saved, token: 'f'.repeat(64) })) })
+    await page.reload(); await expect(page.getByRole('button', { name: 'Admin', exact: true })).toBeVisible()
+    assert.equal(await page.evaluate(() => localStorage.getItem('acpc-session')), null)
+    await page.evaluate(() => localStorage.setItem('acpc-session', '{broken')); await page.reload(); await enter()
+    await context.close()
+  }
+  console.log('PASS stays signed in after refresh, reopening and connection loss; logout and ended sessions return to sign-in')
   assert.deepEqual(errors, [])
   assert.equal(await readOriginalData(), original)
   console.log('PASS logout, no browser exceptions, production data unchanged')
