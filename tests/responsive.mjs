@@ -29,8 +29,8 @@ const browser = await chromium.launch(browserOptions)
 async function inspect(page, screen, width, height) {
   await page.setViewportSize({ width, height })
   await page.evaluate(() => document.fonts.ready)
-  await expect(page.locator('.deployed-by')).toHaveText('Deployed by: Mohamed Sameh')
-  await expect(page.locator('.deployed-by')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.developed-by')).toHaveText('Developed by: Mohamed Sameh')
+  await expect(page.locator('.developed-by')).toBeInViewport({ ratio: 1 })
   const result = await page.evaluate(() => {
     const dialog = document.querySelector('dialog[open]')
     const root = dialog || document.querySelector('.dashboard-shell')

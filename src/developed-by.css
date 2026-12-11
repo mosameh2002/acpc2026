@@ -1,21 +1,29 @@
 /* A fixed credit line; pages reserve its height so it never covers a control. */
-:root { --credit-height: calc(26px + env(safe-area-inset-bottom)); }
-.deployed-by {
+:root { --credit-height: calc(32px + env(safe-area-inset-bottom)); }
+.developed-by {
   position: fixed;
   z-index: 50;
   inset: auto 0 0;
   height: var(--credit-height);
   padding: 0 12px env(safe-area-inset-bottom);
-  display: grid;
-  place-items: center;
-  border-top: 1px solid #202735;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   background: #080c14;
-  color: #aebdd0;
-  font: 500 12px/1 Inter, system-ui, sans-serif;
-  letter-spacing: .02em;
+  color: #9ba7b7;
+  font: 500 12px/1 Montserrat, system-ui, sans-serif;
   white-space: nowrap;
   pointer-events: none;
 }
+.developed-by::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, #202735, #f2c46d 50%, #202735);
+}
+.developed-by strong { color: #f2c46d; font-size: 13px; font-weight: 700; }
 .dashboard-shell { padding-bottom: var(--credit-height); }
 .notice-region { bottom: calc(var(--credit-height) + 12px); }
 @media (max-height: 620px) {

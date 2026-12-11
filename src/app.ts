@@ -2,7 +2,7 @@ import './style.css'
 import './dashboard-responsive.css'
 import { mountIntro } from './intro'
 import { mountDeviceNotifications } from './device-notifications'
-import './deployed-by.css'
+import './developed-by.css'
 
 type Role = 'admin' | 'usher' | 'volunteer'
 type Person = { id: string; name: string; gender: string; role: Role; available: boolean }
