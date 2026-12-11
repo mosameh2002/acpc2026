@@ -40,9 +40,15 @@ npm run dev:live
 
 ## Server deployment
 
-Use the parent deployment repository with both Git submodules checked out. Build this frontend before starting the backend. The backend serves the compiled `acpc-movement-frontend/dist/` and handles `/api` from the **same origin**.
+Deployment uses only two repositories: this frontend and [ACPC26BE](https://github.com/mosameh2002/ACPC26BE). Clone the backend and follow its README: Docker fetches the pinned frontend commit, builds it and serves the compiled frontend and `/api` from the **same origin**. PostgreSQL runs as a separate persistent service on the server, not another repository.
 
-The browser uses relative `/api/...` URLs, so no API hostname is compiled into the JavaScript. Place the backend behind the deployment's HTTPS reverse proxy and follow the parent/backend setup for persistent data and the initial Admin account. Vite's development server is not the production server.
+The browser uses relative `/api/...` URLs, so no API hostname is compiled into the JavaScript. Follow the backend setup for HTTPS, data import, backups and the initial Admin account. Vite's development server is not the production server.
+
+## Notifications
+
+Each role has an in-app inbox with unread counts. Device notifications require HTTPS, a supported browser and an explicit click on Enable notifications. On iPhone/iPad (16.4+), add the website to the Home Screen from Safari and open that icon before enabling notifications. The interface explains blocked permissions and unsupported browsers; in-app updates remain available.
+
+The service worker receives push messages without caching API data, shows an OS notification and opens the inbox when tapped. Logout unregisters this account's device subscription. Production delivery still needs a real-device check on the deployed HTTPS domain; automated permission and delivery tests use simulations.
 
 ## Verification
 

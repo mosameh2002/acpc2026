@@ -1,12 +1,14 @@
 import './style.css'
 import './dashboard-responsive.css'
 import { mountIntro } from './intro'
+import { mountDeviceNotifications } from './device-notifications'
 
 type Role = 'admin' | 'usher' | 'volunteer'
 type Person = { id: string; name: string; gender: string; role: Role; available: boolean }
 type CreatedPerson = Person & { passcode: string }
 type Movement = { id: string; team: string; gender: string; need: string; needsWudhu?: boolean; status: string; volunteerId?: string; createdAt: string; events: { type: string; at: string; by: string }[] }
-type State = { people: Person[]; requests: Movement[]; emergency: boolean }
+type InboxNotification = { id: string; title: string; body: string; kind: string; createdAt: string; readAt?: string; requestId?: string }
+type State = { people: Person[]; requests: Movement[]; emergency: boolean; notifications?: InboxNotification[]; unreadNotificationCount?: number }
 type Login = { person: Person; token: string }
 const app = document.querySelector<HTMLDivElement>('#app')!
 const names = { admin: 'Admin', usher: 'Usher', volunteer: 'MC Volunteer' }
@@ -23,34 +25,49 @@ let signature = ''
 let staffSearch = ''
 let staffRole = 'all'
 const selectedPeople = new Set<string>()
+let deviceNotifications: ReturnType<typeof mountDeviceNotifications> | undefined
+let notificationsLoaded = false
+let knownNotifications = new Set<string>()
+let wasOffline = false
 
 class ApiError extends Error {
   readonly status: number
   constructor(message: string, status: number) { super(message); this.status = status }
 }
-async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+async function api<T>(path: string, method = 'GET', body?: unknown, token = login?.token): Promise<T> {
   let response: Response
   try {
-    response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(login ? { Authorization: `Bearer ${login.token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: 'no-store', signal: AbortSignal.timeout(10000) })
+    response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: 'no-store', signal: AbortSignal.timeout(10000) })
   } catch { throw new ApiError('Cannot reach the server. Check your connection and try again.', 0) }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(result.error || 'Unable to save the change. Please try again.', response.status)
   return result as T
 }
-function notice(message: string) {
-  document.querySelector('.notice')?.remove()
+function notice(message: string, error = false, notificationId?: string) {
+  let region = document.querySelector<HTMLElement>('.notice-region')
+  if (!region) { region = document.createElement('div'); region.className = 'notice-region'; document.body.append(region) }
+  if ([...region.children].some((el) => el.querySelector('span')?.textContent === message)) return
   const element = document.createElement('div')
-  element.className = 'notice'; element.setAttribute('role', 'status'); element.textContent = message
-  document.body.append(element); setTimeout(() => element.remove(), 6000)
+  element.className = `notice${error ? ' notice-error' : ''}`; element.setAttribute('role', error ? 'alert' : 'status')
+  if (notificationId) element.dataset.notificationId = notificationId
+  const content = document.createElement('div'); content.className = 'notice-content'
+  const text = document.createElement('span'); text.textContent = message
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'notice-close'; close.setAttribute('aria-label', 'Dismiss message'); close.textContent = '×'; close.onclick = () => element.remove()
+  content.append(text, close); element.append(content); region.append(element)
+  while (region.children.length > 3) region.firstElementChild?.remove()
+  setTimeout(() => element.remove(), error ? 12000 : 8000)
 }
 function reset() {
+  deviceNotifications?.destroy(); deviceNotifications = undefined
+  notificationsLoaded = false; knownNotifications = new Set(); wasOffline = false
+  document.querySelector('.notice-region')?.remove()
   clearInterval(timer); login = null; signature = ''; db = { people: [], requests: [], emergency: false }
   staffSearch = ''; staffRole = 'all'; selectedPeople.clear()
   document.querySelector('dialog')?.remove(); intro?.destroy(); intro = mountIntro(app, showLogin)
 }
 function handleError(error: unknown) {
   if (error instanceof ApiError && error.status === 401) reset()
-  notice(error instanceof Error ? error.message : 'Unable to complete the request')
+  notice(error instanceof Error ? error.message : 'Unable to complete the request. Please try again.', true)
 }
 function showLogin(role: Role) {
   const roles = app.querySelector<HTMLElement>('.roles')!
@@ -68,7 +85,13 @@ function showLogin(role: Role) {
     try {
       login = await api<Login>('/api/login', 'POST', { role, passcode: input.value.trim() })
       intro.destroy(); render(); await sync()
-      if (login) { timer = setInterval(() => { if (document.visibilityState === 'visible') void sync() }, 2000); instructions() }
+      if (login) {
+        const token = login.token
+        deviceNotifications = mountDeviceNotifications(app.querySelector<HTMLElement>('#device-notifications')!, { personId: login.person.id, api: <T>(path: string, method?: string, body?: unknown) => api<T>(path, method, body, token), onMessage: () => { void sync() }, onNotice: notice })
+        timer = setInterval(() => { if (document.visibilityState === 'visible') void sync() }, 2000)
+        const welcome = instructions()
+        if (location.hash === '#notifications') { if (welcome) welcome.addEventListener('close', showNotifications, { once: true }); else showNotifications() }
+      }
     } catch (error) { form.querySelector('#login-error')!.textContent = error instanceof Error ? error.message : 'Unable to sign in'; input.select() }
     finally { submit.disabled = back.disabled = false; submit.textContent = 'Login' }
   }
@@ -102,9 +125,10 @@ function instructions() {
   dialog.querySelector('[data-close]')?.remove()
   dialog.addEventListener('cancel', (event) => event.preventDefault())
   dialog.querySelector<HTMLButtonElement>('.modal-confirm')!.focus()
+  return dialog
 }
 function shell(title: string, body: string) {
-  return `<main class="dashboard-shell"><aside class="sidebar"><div class="brand"><img src="/assets/acpc-logo.png" alt="ACPC" /><span>ACPC 2026</span></div><nav><button class="nav-active">${title}</button></nav><button class="logout-button" data-action="logout">Logout</button></aside><section class="dashboard-main"><header class="dashboard-header"><div><small>${names[login!.person.role]} · ${esc(login!.person.name)}</small><h1>${title}</h1></div><span class="live-dot" role="status">Connecting…</span></header><div id="emergency-banner"></div>${body}</section></main>`
+  return `<main class="dashboard-shell"><aside class="sidebar"><div class="brand"><img src="/assets/acpc-logo.png" alt="ACPC" /><span>ACPC 2026</span></div><nav><button class="nav-active">${title}</button></nav><button class="logout-button" data-action="logout">Logout</button></aside><section class="dashboard-main"><header class="dashboard-header"><div><small>${names[login!.person.role]} · ${esc(login!.person.name)}</small><h1>${title}</h1></div><div class="dashboard-tools"><span class="live-dot" role="status">Connecting…</span><button type="button" id="notifications-toggle" class="notifications-toggle" data-action="notifications" data-unread-count="0">Notifications</button></div></header><div id="emergency-banner"></div><div id="device-notifications"></div>${body}</section></main>`
 }
 function render() {
   if (!login) return
@@ -119,7 +143,7 @@ function render() {
         const data = new FormData(form)
         const item = await api<Movement>('/api/requests', 'POST', { team: data.get('team'), gender: data.get('gender'), need: data.get('need'), needsWudhu: data.get('need') === 'Prayer' && data.has('needsWudhu') })
         form.reset(); updatePrayerOptions(form); await sync()
-        notice(item.volunteerId ? 'Request created and assigned.' : 'Request created. Waiting for an available volunteer.')
+        notice(item.volunteerId ? `Team ${item.team}: request sent and assigned to an MC volunteer.` : `Team ${item.team}: request sent. We’re waiting for an available MC volunteer.`)
       }
       catch (error) { if (error instanceof ApiError && error.status === 401) handleError(error); else form.querySelector('.form-error')!.textContent = error instanceof Error ? error.message : 'Unable to create request' }
       finally { button.disabled = false }
@@ -141,7 +165,8 @@ function update() {
   if (signature === next || (document.activeElement?.matches('.assign-select'))) return
   signature = next
   const expanded = [...app.querySelectorAll<HTMLElement>('[data-request-id]:has(details[open])')].map((el) => el.dataset.requestId)
-  app.querySelector('#emergency-banner')!.innerHTML = db.emergency ? '<div class="emergency-banner" role="alert"><strong>Emergency alert active</strong><span>MC volunteers: check in with your coordinator now.</span></div>' : ''
+  const emergencyMessage = login!.person.role === 'volunteer' ? 'Be ready and stay focused. Check in with your coordinator and keep Pick up and Done up to date.' : login!.person.role === 'usher' ? 'Stay alert and follow your coordinator’s instructions. Check participant details carefully before sending requests.' : 'Monitor requests and coordinate with your team.'
+  app.querySelector('#emergency-banner')!.innerHTML = db.emergency ? `<div class="emergency-banner" role="alert"><strong>Emergency alert active</strong><span>${emergencyMessage}</span></div>` : ''
   app.querySelector('.dashboard-shell')!.classList.toggle('emergency-active', db.emergency && login.person.role === 'volunteer')
   if (login.person.role === 'admin') {
     app.querySelector('#stats')!.innerHTML = `<article class="stat"><span>Active requests</span><strong>${db.requests.filter(active).length}</strong></article><article class="stat"><span>Volunteers</span><strong>${db.people.filter((p) => p.role === 'volunteer').length}</strong></article><article class="stat"><span>Completed</span><strong>${db.requests.filter((r) => r.status === 'done').length}</strong></article>`
@@ -198,12 +223,56 @@ function deletePeople(people: Person[], bulk = false) {
   dialog.querySelector('.modal-confirm')!.classList.add('danger-confirm')
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.focus()
 }
+function inboxContent() {
+  const items = db.notifications || []
+  const unread = db.unreadNotificationCount ?? items.filter((n) => !n.readAt).length
+  return `<div class="inbox-toolbar"><span>${unread ? `${unread} unread update${unread === 1 ? '' : 's'}` : 'You’re all caught up'}</span><button type="button" class="text-button" id="mark-all-notifications-read" ${unread ? '' : 'disabled'}>Mark all as read</button></div><div id="notification-list">${items.length ? items.map((n) => `<article class="notification-item ${n.readAt ? '' : 'unread'}" data-notification-id="${esc(n.id)}"><h3>${esc(n.title)}</h3><p>${esc(n.body)}</p><time datetime="${esc(n.createdAt)}">${esc(date(n.createdAt))}</time>${n.readAt ? '' : `<button class="text-button" type="button" data-notification-read="${esc(n.id)}">Mark as read</button>`}</article>`).join('') : '<p class="empty-state">No updates yet. Notifications for your role will appear here.</p>'}</div>`
+}
+function updateNotifications() {
+  const items = db.notifications || []
+  const unread = db.unreadNotificationCount ?? items.filter((n) => !n.readAt).length
+  const toggle = app.querySelector<HTMLButtonElement>('#notifications-toggle')
+  if (toggle) { toggle.innerHTML = `Notifications${unread ? `<span class="notifications-count">${unread > 99 ? '99+' : unread}</span>` : ''}`; toggle.dataset.unreadCount = String(unread); toggle.setAttribute('aria-label', `Notifications, ${unread} unread`) }
+  const content = document.querySelector<HTMLElement>('.inbox-content')
+  if (content) {
+    const focused = (document.activeElement as HTMLElement)?.dataset.notificationRead
+    content.innerHTML = inboxContent()
+    if (focused) content.querySelector<HTMLButtonElement>(`[data-notification-read="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
+  }
+  if (notificationsLoaded && document.visibilityState === 'visible' && !deviceNotifications?.isEnabled()) {
+    const fresh = items.filter((n) => !knownNotifications.has(n.id) && !n.readAt)
+    if (fresh.length > 3) notice(`${fresh.length} new updates. Open Notifications to catch up.`)
+    else for (const n of fresh.slice().reverse()) notice(`${n.title}. ${n.body}`, n.kind === 'emergency', n.id)
+  }
+  knownNotifications = new Set(items.map((n) => n.id)); notificationsLoaded = true
+}
+function showNotifications() {
+  if (!login) return
+  const dialog = modal('Notifications', `<div class="inbox-content">${inboxContent()}</div>`, 'Done')
+  dialog.classList.add('inbox-modal'); dialog.querySelector('[data-close]')?.remove()
+  dialog.addEventListener('click', async (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-notification-read], #mark-all-notifications-read')
+    if (!button || button.disabled) return
+    button.disabled = true
+    try { await api('/api/notifications/read', 'POST', button.id === 'mark-all-notifications-read' ? { all: true } : { ids: [button.dataset.notificationRead] }); await sync() }
+    catch (error) { handleError(error) } finally { button.disabled = false }
+  })
+}
 async function sync() {
   if (!login) return; if (syncing) return syncing
   const token = login.token
   syncing = (async () => {
-    try { const state = await api<State>('/api/state'); if (login?.token !== token) return; db = state; update(); const dot = app.querySelector('.live-dot')!; dot.textContent = 'Live'; dot.classList.remove('offline') }
-    catch (error) { if (login?.token !== token) return; if (error instanceof ApiError && error.status === 401) handleError(error); else { const dot = app.querySelector('.live-dot'); if (dot) { dot.textContent = 'Reconnecting…'; dot.classList.add('offline') } } }
+    try {
+      const state = await api<State>('/api/state'); if (login?.token !== token) return
+      db = state; update(); updateNotifications()
+      const dot = app.querySelector('.live-dot')!; dot.textContent = 'Live'; dot.classList.remove('offline')
+      if (wasOffline) notice('You’re connected again. Your dashboard is up to date.')
+      wasOffline = false
+    } catch (error) {
+      if (login?.token !== token) return
+      if (error instanceof ApiError && error.status === 401) handleError(error)
+      else { const dot = app.querySelector('.live-dot'); if (dot) { dot.textContent = 'Reconnecting…'; dot.classList.add('offline') }; if (!wasOffline) notice('Connection lost. We’re reconnecting; updates may be delayed.', true); wasOffline = true }
+    }
   })().finally(() => { syncing = undefined })
   return syncing
 }
@@ -270,18 +339,27 @@ app.addEventListener('click', async (event) => {
   if (!button || button.disabled || !login) return
   const action = button.dataset.action, id = button.dataset.id
   if (action === 'add') { addPerson(); return }
+  if (action === 'notifications') { showNotifications(); return }
   if (action === 'bulk') { bulkAdd(); return }
   if (action === 'delete') { const person = db.people.find((p) => p.id === id); if (person) deletePeople([person]); return }
   if (action === 'delete-selected') { deletePeople(db.people.filter((p) => selectedPeople.has(p.id) && p.role !== 'admin'), true); return }
   if (action === 'clear-selection') { selectedPeople.clear(); updateSelection(); return }
   if (action === 'reset-filters') { staffSearch = ''; staffRole = 'all'; app.querySelector<HTMLInputElement>('#staff-search')!.value = ''; app.querySelector<HTMLSelectElement>('#staff-role-filter')!.value = 'all'; renderStaff(); return }
-  if (action === 'cancel') { modal('Cancel request?', '<p>This movement request will be cancelled.</p>', 'Cancel request', async () => { await api(`/api/requests/${encodeURIComponent(id!)}`, 'PATCH', { status: 'cancelled' }); await sync() }); return }
+  if (action === 'cancel') { modal('Cancel request?', '<p>This movement request will be cancelled.</p>', 'Cancel request', async () => { await api(`/api/requests/${encodeURIComponent(id!)}`, 'PATCH', { status: 'cancelled' }); await sync(); notice('Request cancelled. The people involved have been notified.') }); return }
   button.disabled = true
   try {
-    if (action === 'logout') { try { await api('/api/logout', 'POST') } finally { reset() }; return }
-    if (action === 'emergency') await api('/api/emergency', 'POST', { active: !db.emergency })
+    if (action === 'logout') {
+      const pushEndpoint = await deviceNotifications?.getEndpoint()
+      await api('/api/logout', 'POST', { pushEndpoint })
+      await deviceNotifications?.logout(); reset(); return
+    }
+    if (action === 'emergency') { const active = !db.emergency; await api('/api/emergency', 'POST', { active }); notice(active ? 'Emergency alert activated. Your team has been notified.' : 'Emergency alert cleared. Your team has been notified.') }
     if (action === 'availability') await api(`/api/people/${encodeURIComponent(id!)}`, 'PATCH', { available: !db.people.find((p) => p.id === id)!.available })
-    if (action === 'task') await api(`/api/requests/${encodeURIComponent(id!)}`, 'PATCH', { status: db.requests.find((r) => r.id === id)!.status === 'assigned' ? 'picked_up' : 'done' })
+    if (action === 'task') {
+      const item = db.requests.find((r) => r.id === id)!, pickedUp = item.status === 'assigned'
+      await api(`/api/requests/${encodeURIComponent(id!)}`, 'PATCH', { status: pickedUp ? 'picked_up' : 'done' })
+      notice(pickedUp ? `Team ${item.team}: pickup recorded. Mark Done when the participant is back.` : `Team ${item.team}: completed. Thank you for your help!`)
+    }
     await sync()
   } catch (error) { handleError(error) } finally { button.disabled = false }
 })
@@ -304,7 +382,7 @@ app.addEventListener('change', async (event) => {
   }
   if (!select.dataset.assign) return
   select.disabled = true
-  try { await api(`/api/requests/${encodeURIComponent(select.dataset.assign)}`, 'PATCH', { volunteerId: select.value }); select.blur(); await sync() }
+  try { await api(`/api/requests/${encodeURIComponent(select.dataset.assign)}`, 'PATCH', { volunteerId: select.value }); select.blur(); await sync(); notice('Assignment updated. The people involved have been notified.') }
   catch (error) { select.value = db.requests.find((r) => r.id === select.dataset.assign)?.volunteerId || ''; handleError(error) }
   finally { select.disabled = false }
 })
@@ -314,4 +392,10 @@ app.addEventListener('input', (event) => {
 })
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void sync() })
 window.addEventListener('online', () => { void sync() })
+window.addEventListener('hashchange', () => { if (location.hash === '#notifications' && login && !document.querySelector('dialog[open]')) showNotifications() })
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (event) => {
+  if (event.data?.type !== 'acpc-open-notifications') return
+  history.replaceState(null, '', '/#notifications')
+  if (login && !document.querySelector('dialog[open]')) { void sync(); showNotifications() }
+})
 reset()

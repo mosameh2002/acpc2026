@@ -1,0 +1,12 @@
+{
+  "id": "/",
+  "name": "ACPC Movement Control",
+  "short_name": "ACPC MC",
+  "description": "Your ACPC movement tasks, requests and team updates.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#080c14",
+  "theme_color": "#080c14",
+  "icons": [{ "src": "/assets/notification-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -12,7 +12,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test:browser": "node tests/verify.mjs",
-    "test:responsive": "node tests/responsive.mjs"
+    "test:responsive": "node tests/responsive.mjs",
+    "test:notifications": "node --test tests/service-worker.test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

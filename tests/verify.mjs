@@ -25,7 +25,7 @@ const people = [
 ]
 const dataFile = path.join(temporary, 'data.json')
 await writeFile(dataFile, JSON.stringify({ people, requests: [], emergency: false, events: [] }))
-const child = spawn(process.execPath, [path.join(root, 'acpc-movement-backend/src/server.js')], { env: { ...process.env, PORT: '0', DATA_FILE: dataFile }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+const child = spawn(process.execPath, [path.join(root, 'acpc-movement-backend/src/server.js')], { env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: '', PGHOST: '', PORT: '0', DATA_FILE: dataFile }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
 let browser
 try {
   const url = await new Promise((resolve, reject) => {
@@ -315,6 +315,55 @@ try {
   await expect(usher.locator('.dashboard-shell')).toBeVisible()
   await expect(usher.locator('.live-dot')).toHaveText('Live')
   await expect(usher.locator('dialog')).toHaveCount(0)
+  await admin.locator('#notifications-toggle').click()
+  await expect(admin.locator('.inbox-modal')).toBeVisible()
+  await expect(admin.locator('.notification-item').first()).toBeVisible()
+  await admin.locator('#mark-all-notifications-read').click()
+  await expect(admin.locator('#notifications-toggle')).toHaveAttribute('data-unread-count', '0')
+  await admin.locator('.inbox-modal .modal-confirm').click()
+  await admin.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'acpc-open-notifications' } })))
+  await expect(admin.locator('.inbox-modal')).toBeVisible()
+  await admin.locator('.inbox-modal .modal-confirm').click()
+  console.log('PASS inbox rendering, mark all read and notification tap without losing the active login')
+  for (const mode of ['iphone', 'unsupported', 'denied', 'granted']) {
+    const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, ...(mode === 'iphone' ? { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1' } : {}) })
+    let subscribeCalls = 0, unsubscribeCalls = 0
+    await context.addInitScript((mode) => {
+      window.__permissionRequests = 0
+      if (mode === 'unsupported') { delete window.Notification; return }
+      if (mode === 'iphone') return
+      let permission = mode === 'denied' ? 'denied' : 'default'
+      Object.defineProperty(window, 'Notification', { configurable: true, value: { get permission() { return permission }, async requestPermission() { window.__permissionRequests++; permission = 'granted'; return permission } } })
+      Object.defineProperty(window, 'PushManager', { configurable: true, value: function () {} })
+      const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/browser-fixture', toJSON() { return { endpoint: this.endpoint, keys: {} } }, async unsubscribe() { return true } }
+      const registration = { pushManager: { async getSubscription() { return subscription }, async subscribe() { return subscription } } }
+      const serviceWorker = new EventTarget()
+      Object.assign(serviceWorker, { register: async () => registration, ready: Promise.resolve(registration), getRegistration: async () => registration })
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: serviceWorker })
+    }, mode)
+    await context.route('**/api/notifications/subscribe', async (route) => {
+      if (route.request().method() === 'POST') subscribeCalls++; else unsubscribeCalls++
+      await route.fulfill({ json: { subscribed: route.request().method() === 'POST' } })
+    })
+    const page = await context.newPage(); page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto(url); await page.getByRole('button', { name: 'Admin', exact: true }).click()
+    await page.locator('#passcode').fill('919191'); await page.locator('#submit-login').click()
+    await expect(page.locator('#device-notifications')).not.toBeEmpty()
+    assert.equal(await page.evaluate(() => window.__permissionRequests), 0, 'Never prompt for permission automatically')
+    if (mode === 'iphone') { await expect(page.locator('#device-notifications')).toContainText('Add to Home Screen'); await expect(page.locator('#device-notifications-action')).toHaveCount(0) }
+    if (mode === 'unsupported') await expect(page.locator('#device-notifications')).toContainText('does not support')
+    if (mode === 'denied') { await expect(page.locator('#device-notifications')).toContainText('blocked'); await page.locator('#device-notifications-action').click(); assert.equal(subscribeCalls, 0) }
+    if (mode === 'granted') {
+      await page.locator('#device-notifications-action').click()
+      await expect(page.locator('#device-notifications')).toHaveAttribute('data-enabled', 'true')
+      assert.equal(subscribeCalls, 1); assert.equal(await page.evaluate(() => window.__permissionRequests), 1)
+      await page.locator('#device-notifications-action').click()
+      await expect(page.locator('#device-notifications')).toHaveAttribute('data-enabled', 'false'); assert.equal(unsubscribeCalls, 1)
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+    await context.close()
+  }
+  console.log('PASS simulated iPhone installation guidance, unsupported and denied permission states, explicit opt-in and opt-out')
   assert.deepEqual(errors, [])
   assert.equal(await readOriginalData(), original)
   console.log('PASS logout, no browser exceptions, production data unchanged')
