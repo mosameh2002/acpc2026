@@ -1,0 +1,23 @@
+/* A fixed credit line; pages reserve its height so it never covers a control. */
+:root { --credit-height: calc(26px + env(safe-area-inset-bottom)); }
+.deployed-by {
+  position: fixed;
+  z-index: 50;
+  inset: auto 0 0;
+  height: var(--credit-height);
+  padding: 0 12px env(safe-area-inset-bottom);
+  display: grid;
+  place-items: center;
+  border-top: 1px solid #202735;
+  background: #080c14;
+  color: #aebdd0;
+  font: 500 12px/1 Inter, system-ui, sans-serif;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dashboard-shell { padding-bottom: var(--credit-height); }
+.notice-region { bottom: calc(var(--credit-height) + 12px); }
+@media (max-height: 620px) {
+  .intro .login-preview { padding-bottom: calc(var(--credit-height) + 8px); }
+}
