@@ -44,15 +44,18 @@ Deployment uses only two repositories: this frontend and [ACPC26BE](https://gith
 
 The browser uses relative `/api/...` URLs, so no API hostname is compiled into the JavaScript. Follow the backend setup for HTTPS, data import, backups and the initial Admin account. Vite's development server is not the production server.
 
-### Hosting the frontend on Vercel (optional)
+### Hosting on Vercel (optional)
 
-The backend needs an always-on server: it keeps sign-in sessions, sends push notifications in the background and owns its PostgreSQL database. Deploy it first with its own README and note its HTTPS address. Then import this repository in Vercel (framework preset: Vite) and add one environment variable before deploying:
+Deploy the backend first, on Vercel or on a server, with its own README and note its HTTPS address. Then import this repository in Vercel (framework preset: Vite) and add these environment variables before deploying:
 
 ```text
-VITE_API_URL=https://mc.example.com
+VITE_API_URL=https://your-backend.vercel.app
+VITE_SYNC_SECONDS=10
 ```
 
-Use the backend's real address, without `/api`. The value is compiled into the site, so redeploy after changing it. The browser calls the backend directly. Do not proxy `/api` through Vercel: every open dashboard polls every two seconds and would quickly use up the Hobby plan's monthly requests.
+Use the backend's real address, without `/api`. Both values are compiled into the site, so redeploy after changing them. The browser calls the backend directly; do not also proxy `/api` through this project.
+
+`VITE_SYNC_SECONDS` is how often an open dashboard checks for updates (2 to 60, default 2). Vercel's Hobby plan includes one million requests a month: 150 open dashboards use that in under 4 hours at 2 seconds, or about 18 hours at 10 seconds. Your own actions, returning to the page and device notifications still refresh immediately. Leave it unset when the backend runs on your own server.
 
 ## Notifications
 

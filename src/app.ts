@@ -14,6 +14,8 @@ type Login = { person: Person; token: string }
 const app = document.querySelector<HTMLDivElement>('#app')!
 // Empty when the backend serves this site; set only when the site is hosted separately, e.g. on Vercel.
 const apiBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+// Two seconds unless a build asks for fewer requests; actions and device notifications still refresh at once.
+const syncSeconds = Math.min(60, Math.max(2, Number(import.meta.env.VITE_SYNC_SECONDS) || 2))
 const names = { admin: 'Admin', usher: 'Usher', volunteer: 'MC Volunteer' }
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const date = (value: string) => new Date(value).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium' })
@@ -91,7 +93,7 @@ function showLogin(role: Role) {
       if (login) {
         const token = login.token
         deviceNotifications = mountDeviceNotifications(app.querySelector<HTMLElement>('#device-notifications')!, { personId: login.person.id, api: <T>(path: string, method?: string, body?: unknown) => api<T>(path, method, body, token), onMessage: () => { void sync() }, onNotice: notice })
-        timer = setInterval(() => { if (document.visibilityState === 'visible') void sync() }, 2000)
+        timer = setInterval(() => { if (document.visibilityState === 'visible') void sync() }, syncSeconds * 1000)
         const welcome = instructions()
         if (location.hash === '#notifications') { if (welcome) welcome.addEventListener('close', showNotifications, { once: true }); else showNotifications() }
       }
