@@ -52,10 +52,15 @@ app.innerHTML = `
   let skipKey = ''
   let timer: ReturnType<typeof setTimeout>
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  // The full intro plays once per device; later visits open straight to the roles.
+  const introKey = 'acpc-intro-seen'
+  let seen = false
+  try { seen = localStorage.getItem(introKey) === 'yes' } catch { /* Play the intro. */ }
   const finish = () => {
     if (disposed) return
     clearTimeout(timer)
     finished = true
+    try { localStorage.setItem(introKey, 'yes') } catch { /* Shown again next time. */ }
     stage.classList.add('finished')
     preview.classList.add('persisted')
     preview.inert = false
@@ -139,7 +144,7 @@ app.innerHTML = `
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('keyup', onKeyUp, true)
   audio.addEventListener('play', onPlay)
-  if (reduced) finish()
+  if (reduced || seen) finish()
   else {
     playVisual()
     playAudio()

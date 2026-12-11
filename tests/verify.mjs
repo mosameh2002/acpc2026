@@ -42,6 +42,8 @@ try {
     window.Audio.prototype = NativeAudio.prototype
   })
   visual.on('pageerror', (error) => errors.push(error.message))
+  // These checks replay the intro, which otherwise plays once per device.
+  await visual.addInitScript(() => localStorage.removeItem('acpc-intro-seen'))
   await visual.goto(url)
   await visual.evaluate(() => document.fonts.ready)
   await visual.reload({ waitUntil: 'domcontentloaded' })
@@ -117,7 +119,7 @@ try {
       if (role === 'MC Volunteer') {
         await expect(instructions).toContainText(/website/i)
         await expect(instructions).toContainText(/emergency/i)
-        await expect(instructions).toContainText(/prepared/i)
+        await expect(instructions).toContainText(/pick up all old requests first/i)
         await expect(instructions).toContainText(/concentrat|focus/i)
         await expect(instructions).toContainText('Pick up')
         await expect(instructions).toContainText('Done')
@@ -384,6 +386,14 @@ try {
     await page.evaluate(() => localStorage.setItem('acpc-session', '{broken')); await page.reload(); await enter()
     await context.close()
   }
+  {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+    await page.goto(url); await expect(page.locator('.stage')).toBeVisible(); await expect(page.locator('.login-preview')).toHaveCSS('visibility', 'hidden')
+    await expect(page.getByRole('button', { name: 'Admin', exact: true })).toBeVisible({ timeout: 9000 })
+    await page.reload(); await expect(page.getByRole('button', { name: 'Admin', exact: true })).toBeVisible({ timeout: 1000 })
+    await context.close()
+  }
+  console.log('PASS intro plays on the first visit only; later visits show the roles at once')
   console.log('PASS stays signed in after refresh, reopening and connection loss; logout and ended sessions return to sign-in')
   assert.deepEqual(errors, [])
   assert.equal(await readOriginalData(), original)

@@ -1,3 +1,9 @@
+// Fonts are served with the site; an external stylesheet delayed the first screen by seconds.
+import '@fontsource/montserrat/700.css'
+import '@fontsource/montserrat/800.css'
+import '@fontsource/montserrat/900.css'
+import '@fontsource/space-grotesk/500.css'
+import '@fontsource/space-grotesk/600.css'
 import './style.css'
 import './dashboard-responsive.css'
 import { mountIntro } from './intro'
@@ -139,7 +145,7 @@ function instructions() {
   if (localStorage.getItem(key)) return
   const steps = role === 'usher'
     ? '<li><strong>Every detail matters.</strong><span>Enter the correct team number, gender and reason for the request. Double-check all details before submitting.</span></li><li><strong>Keep prayer details together.</strong><span>Choose Prayer, then mark Needs Wudhu before prayer when needed.</span></li><li><strong>Follow the request.</strong><span>Check the assigned MC volunteer and the request status so you can guide the participant correctly.</span></li>'
-    : '<li><strong>Take care of the website.</strong><span>Keep this page open, check it regularly and follow your assigned requests closely.</span></li><li><strong>Stay ready during emergencies.</strong><span>When the emergency alert is on, be prepared and fully concentrated. Check in with your coordinator and follow their instructions.</span></li><li><strong>Keep every movement up to date.</strong><span>Make sure to mark Pick up when you meet the participant and Done once the participant is back.</span></li>'
+    : '<li><strong>Take care of the website.</strong><span>Keep this page open, check it regularly and follow your assigned requests closely.</span></li><li><strong>Stay ready during emergencies.</strong><span>When the emergency alert is on, stay focused, pick up all old requests first and stay organized to keep the contest floor calm.</span></li><li><strong>Keep every movement up to date.</strong><span>Make sure to mark Pick up when you meet the participant and Done once the participant is back.</span></li>'
   const dialog = modal(`${names[role]} instructions`, `<p class="instructions-intro">A little care from each of us keeps ACPC moving smoothly.</p><ol class="instructions-steps">${steps}</ol><div class="instructions-thanks"><span aria-hidden="true">&#9829;</span><p>Thank you, <strong>${esc(login.person.name)}</strong>!<br />We’re happy you’re on the team. You make a difference.</p></div>`, 'I understand', () => localStorage.setItem(key, 'true'))
   dialog.classList.add('instructions-modal')
   dialog.querySelector('[data-close]')?.remove()
@@ -185,8 +191,9 @@ function update() {
   if (signature === next || (document.activeElement?.matches('.assign-select'))) return
   signature = next
   const expanded = [...app.querySelectorAll<HTMLElement>('[data-request-id]:has(details[open])')].map((el) => el.dataset.requestId)
-  const emergencyMessage = login!.person.role === 'volunteer' ? 'Be ready and stay focused. Check in with your coordinator and keep Pick up and Done up to date.' : login!.person.role === 'usher' ? 'Stay alert and follow your coordinator’s instructions. Check participant details carefully before sending requests.' : 'Monitor requests and coordinate with your team.'
-  app.querySelector('#emergency-banner')!.innerHTML = db.emergency ? `<div class="emergency-banner" role="alert"><strong>Emergency alert active</strong><span>${emergencyMessage}</span></div>` : ''
+  // Keep in step with the emergency notification text in the backend (src/notifications.js).
+  const emergencyMessage = login!.person.role === 'volunteer' ? 'Please pick up all old requests first, as a priority, and stay organized to keep the contest floor calm. Thank you for staying focused, you’re doing a great job! 💪' : login!.person.role === 'usher' ? 'MC volunteers are picking up all old requests first. Please stay organized, double-check details before sending a request, and help keep the contest floor calm. Thank you, you’re doing a great job! 💪' : 'MC volunteers have been asked to pick up all old requests first. Watch the oldest requests and help everyone stay organized to keep the contest floor calm. Thank you for leading the team! 💪'
+  app.querySelector('#emergency-banner')!.innerHTML = db.emergency ? `<div class="emergency-banner" role="alert"><strong>🚨 Emergency alert: priority mode</strong><span>${emergencyMessage}</span></div>` : ''
   app.querySelector('.dashboard-shell')!.classList.toggle('emergency-active', db.emergency && login.person.role === 'volunteer')
   if (login.person.role === 'admin') {
     app.querySelector('#stats')!.innerHTML = `<article class="stat"><span>Active requests</span><strong>${db.requests.filter(active).length}</strong></article><article class="stat"><span>Volunteers</span><strong>${db.people.filter((p) => p.role === 'volunteer').length}</strong></article><article class="stat"><span>Completed</span><strong>${db.requests.filter((r) => r.status === 'done').length}</strong></article>`
