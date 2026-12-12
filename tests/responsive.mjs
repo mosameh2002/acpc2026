@@ -86,6 +86,7 @@ async function signIn(role) {
       result = { added: body.people.map((person) => ({ ...person, id: `generated-${++nextId}`, available: true, passcode: String(4000 + nextId) })), rejected: [] }
       db.people.push(...result.added)
     } else if (pathname === '/api/logout') result = { ok: true }
+    else if (pathname === '/api/health') result = { status: 'ok' }
     else if (/^\/api\/people\/[^/]+\/passcode$/.test(pathname)) result = { id: decodeURIComponent(pathname.split('/')[3]), passcode: '4321' }
     else throw new Error(`Unexpected API route in read-only visual audit: ${pathname}`)
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(result) })

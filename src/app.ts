@@ -15,7 +15,7 @@ type Person = { id: string; name: string; gender: string; role: Role; available:
 type CreatedPerson = Person & { passcode: string }
 type Movement = { id: string; team: string; gender: string; need: string; needsWudhu?: boolean; status: string; volunteerId?: string; createdAt: string; events: { type: string; at: string; by: string }[] }
 type InboxNotification = { id: string; title: string; body: string; kind: string; createdAt: string; readAt?: string; requestId?: string }
-type State = { people: Person[]; requests: Movement[]; emergency: boolean; notifications?: InboxNotification[]; unreadNotificationCount?: number }
+type State = { people: Person[]; requests: Movement[]; emergency: boolean; notifications?: InboxNotification[]; unreadNotificationCount?: number; version?: string }
 type Login = { person: Person; token: string }
 const app = document.querySelector<HTMLDivElement>('#app')!
 // Empty when the backend serves this site; set only when the site is hosted separately, e.g. on Vercel.
@@ -32,6 +32,8 @@ let login: Login | null = null
 let intro: ReturnType<typeof mountIntro> | undefined
 let timer: ReturnType<typeof setInterval> | undefined
 let syncing: Promise<void> | undefined
+// Finishes a logout in the background; the next sign-in waits for it before setting up notifications.
+let signingOut: Promise<void> | undefined
 let signature = ''
 let staffSearch = ''
 let staffRole = 'all'
@@ -45,10 +47,10 @@ class ApiError extends Error {
   readonly status: number
   constructor(message: string, status: number) { super(message); this.status = status }
 }
-async function api<T>(path: string, method = 'GET', body?: unknown, token = login?.token): Promise<T> {
+async function api<T>(path: string, method = 'GET', body?: unknown, token = login?.token, keepalive = false): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${apiBase}${path}`, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: 'no-store', signal: AbortSignal.timeout(10000) })
+    response = await fetch(`${apiBase}${path}`, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: 'no-store', keepalive, signal: AbortSignal.timeout(10000) })
   } catch { throw new ApiError('Cannot reach the server. Check your connection and try again.', 0) }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(result.error || 'Unable to save the change. Please try again.', response.status)
@@ -93,6 +95,8 @@ function handleError(error: unknown) {
   notice(error instanceof Error ? error.message : 'Unable to complete the request. Please try again.', true)
 }
 function showLogin(role: Role) {
+  // Wake the backend and its database while the passcode is typed, so signing in is quick.
+  void fetch(`${apiBase}/api/health`, { cache: 'no-store' }).catch(() => undefined)
   const roles = app.querySelector<HTMLElement>('.roles')!
   roles.innerHTML = `<form class="inline-login"><div class="inline-login-title">${names[role]} Login</div><label class="sr-only" for="passcode">Passcode</label><input id="passcode" class="passcode-input inline-passcode" type="password" inputmode="numeric" maxlength="64" placeholder="Enter passcode" autocomplete="current-password" required /><div class="inline-login-actions"><button type="button" id="cancel-login" class="inline-secondary">Back</button><button type="submit" id="submit-login" class="inline-primary">Login</button></div><div id="login-error" class="login-error" role="alert"></div></form>`
   const form = roles.querySelector('form')!
@@ -115,6 +119,8 @@ function showLogin(role: Role) {
 async function openDashboard(session: Login) {
   login = session
   intro?.destroy(); intro = undefined; render(); await sync()
+  if (login?.token !== session.token) return
+  await signingOut
   if (login?.token !== session.token) return
   const token = session.token
   deviceNotifications = mountDeviceNotifications(app.querySelector<HTMLElement>('#device-notifications')!, { personId: session.person.id, api: <T>(path: string, method?: string, body?: unknown) => api<T>(path, method, body, token), onMessage: () => { void sync() }, onNotice: notice })
@@ -167,7 +173,10 @@ function render() {
       if (button.disabled) return; button.disabled = true; form.querySelector('.form-error')!.textContent = ''
       try {
         const data = new FormData(form)
-        const item = await api<Movement>('/api/requests', 'POST', { team: data.get('team'), gender: data.get('gender'), need: data.get('need'), needsWudhu: data.get('need') === 'Prayer' && data.has('needsWudhu') })
+        // Kept until the server confirms, so a retry after a lost response cannot create the request twice.
+        form.dataset.requestId ||= globalThis.crypto?.randomUUID?.() ?? ''
+        const item = await api<Movement>('/api/requests', 'POST', { ...(form.dataset.requestId ? { id: form.dataset.requestId } : {}), team: data.get('team'), gender: data.get('gender'), need: data.get('need'), needsWudhu: data.get('need') === 'Prayer' && data.has('needsWudhu') })
+        delete form.dataset.requestId
         form.reset(); updatePrayerOptions(form); await sync()
         notice(item.volunteerId ? `Team ${item.team}: request sent and assigned to an MC volunteer.` : `Team ${item.team}: request sent. We’re waiting for an available MC volunteer.`)
       }
@@ -294,8 +303,10 @@ async function sync() {
   const token = login.token
   syncing = (async () => {
     try {
-      const state = await api<State>('/api/state'); if (login?.token !== token) return
-      db = state; update(); updateNotifications()
+      // Sends the version on screen; an unchanged view comes back in a few bytes.
+      const state = await api<State | { unchanged: true }>(`/api/state${db.version ? `?since=${encodeURIComponent(db.version)}` : ''}`); if (login?.token !== token) return
+      if ('unchanged' in state) update()
+      else { db = state; update(); updateNotifications() }
       const dot = app.querySelector('.live-dot')!; dot.textContent = 'Live'; dot.classList.remove('offline')
       if (wasOffline) notice('You’re connected again. Your dashboard is up to date.')
       wasOffline = false
@@ -389,9 +400,10 @@ app.addEventListener('click', async (event) => {
   try {
     if (action === 'passcode') { const person = db.people.find((p) => p.id === id); if (person) await showPasscode(person); return }
     if (action === 'logout') {
-      const pushEndpoint = await deviceNotifications?.getEndpoint()
-      await api('/api/logout', 'POST', { pushEndpoint })
-      await deviceNotifications?.logout(); reset(); return
+      // The roles return at once; the server session and this device's push subscription are removed in the background.
+      const token = login.token, device = deviceNotifications, pushEndpoint = await device?.getEndpoint()
+      signingOut = api('/api/logout', 'POST', { pushEndpoint }, token, true).catch(() => undefined).then(() => device?.logout())
+      reset(); return
     }
     if (action === 'emergency') { const active = !db.emergency; await api('/api/emergency', 'POST', { active }); notice(active ? 'Emergency alert activated. Your team has been notified.' : 'Emergency alert cleared. Your team has been notified.') }
     if (action === 'availability') await api(`/api/people/${encodeURIComponent(id!)}`, 'PATCH', { available: !db.people.find((p) => p.id === id)!.available })
@@ -437,6 +449,8 @@ app.addEventListener('change', async (event) => {
 app.addEventListener('input', (event) => {
   const input = event.target as HTMLInputElement
   if (input.id === 'staff-search') { staffSearch = input.value; renderStaff() }
+  // An edited request is a new request, not a retry of the last one.
+  if (input.form?.id === 'request-form') delete input.form.dataset.requestId
 })
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void sync() })
 window.addEventListener('online', () => { void sync() })

@@ -339,6 +339,27 @@ try {
   }
   await expect(volunteer.locator('.task-card')).toHaveCount(0, { timeout: 8000 })
   console.log('PASS tapping a name or avatar shows its passcode; capacity holds extra requests until the admin raises it')
+  // The server creates the request but its answer is lost; the second tap must not create a duplicate.
+  let dropped = false
+  await usher.route('**/api/requests', async (route) => {
+    if (dropped || route.request().method() !== 'POST') return route.fallback()
+    dropped = true; await route.fetch(); await route.abort('connectionreset')
+  })
+  await usher.locator('[name=team]').fill('61')
+  const createRequest = usher.getByRole('button', { name: 'Create request', exact: true })
+  await createRequest.click()
+  await expect(usher.locator('#request-form .form-error')).toContainText('Cannot reach the server')
+  await createRequest.click()
+  await expect(usher.locator('[name=team]')).toHaveValue('')
+  await usher.unroute('**/api/requests')
+  const retried = admin.locator('.admin-request').filter({ hasText: 'Team 61' })
+  await expect(retried).toHaveCount(1, { timeout: 8000 })
+  await usher.waitForTimeout(2500)
+  await expect(retried).toHaveCount(1)
+  await retried.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await admin.getByRole('button', { name: 'Cancel request', exact: true }).click()
+  await expect(retried.locator('.request-status')).toHaveText('cancelled')
+  console.log('PASS a request whose answer was lost is created once when tapped again')
   await admin.screenshot({ path: path.join(artifacts, 'admin-desktop.png'), fullPage: true })
   await usher.screenshot({ path: path.join(artifacts, 'usher-mobile.png'), fullPage: true })
   for (const page of [admin, usher, volunteer]) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
@@ -421,13 +442,42 @@ try {
   }
   {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+    // A transparent button still counts as visible, so check that each one has fully faded in.
+    const rolesShown = async (target, timeout) => {
+      await expect(target.locator('.roles > button')).toHaveCount(3)
+      for (const button of await target.locator('.roles > button').all()) await expect(button).toHaveCSS('opacity', '1', { timeout })
+    }
     await page.goto(url); await expect(page.locator('.stage')).toBeVisible(); await expect(page.locator('.login-preview')).toHaveCSS('visibility', 'hidden')
-    await expect(page.getByRole('button', { name: 'Admin', exact: true })).toBeVisible({ timeout: 9000 })
-    await page.reload(); await expect(page.getByRole('button', { name: 'Admin', exact: true })).toBeVisible({ timeout: 1000 })
+    await rolesShown(page, 9000)
+    await page.reload(); await rolesShown(page, 1000)
+    const later = await context.newPage(), music = []
+    later.on('request', (request) => { if (request.url().includes('intro.mp3')) music.push(request.url()) })
+    await later.goto(url); await rolesShown(later, 1000)
+    assert.deepEqual(music, [], 'Later visits must not download the intro music')
     await context.close()
   }
-  console.log('PASS intro plays on the first visit only; later visits show the roles at once')
+  console.log('PASS intro plays on the first visit only; later visits show the roles at once without downloading the intro music')
   console.log('PASS stays signed in after refresh, reopening and connection loss; logout and ended sessions return to sign-in')
+  {
+    // Normal motion: logout must bring the role buttons back fully shown, not after the intro's delayed entrance.
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    await context.addInitScript(() => localStorage.setItem('acpc-intro-seen', 'yes'))
+    const page = await context.newPage(); page.on('pageerror', (error) => errors.push(error.message))
+    const states = []
+    page.on('response', async (response) => { if (response.url().includes('/api/state')) states.push({ url: response.url(), body: await response.json().catch(() => null) }) })
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Admin', exact: true }).click(); await page.locator('#passcode').fill('919191'); await page.locator('#submit-login').click()
+    await expect(page.locator('.live-dot')).toHaveText('Live')
+    // Background checks send the version on screen and get a few bytes back while nothing changed.
+    await expect.poll(() => states.some((state) => state.url.includes('since=') && state.body?.unchanged === true), { timeout: 8000 }).toBe(true)
+    const token = await page.evaluate(() => JSON.parse(localStorage.getItem('acpc-session')).token)
+    await page.locator('[data-action=logout]').click()
+    await expect(page.locator('.roles > button')).toHaveCount(3)
+    for (const button of await page.locator('.roles > button').all()) await expect(button).toHaveCSS('opacity', '1', { timeout: 1000 })
+    await expect.poll(async () => (await page.request.get(`${url}/api/state`, { headers: { Authorization: `Bearer ${token}` } })).status(), { timeout: 8000 }).toBe(401)
+    await context.close()
+  }
+  console.log('PASS logout returns to fully shown roles at once and still ends the session; unchanged checks answer in a few bytes')
   assert.deepEqual(errors, [])
   assert.equal(await readOriginalData(), original)
   console.log('PASS logout, no browser exceptions, production data unchanged')

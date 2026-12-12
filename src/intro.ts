@@ -43,8 +43,8 @@ app.innerHTML = `
   const preview = app.querySelector<HTMLElement>('.login-preview')!
   const roles = app.querySelector<HTMLElement>('.roles')!
   const originalRoles = roles.innerHTML
-  const audio = new Audio('/assets/intro.mp3')
-  audio.preload = 'auto'
+  // The music is fetched only when the intro plays, so later visits do not download it.
+  const audio = new Audio()
   audio.volume = 0.72
   let disposed = false
   let finished = false
@@ -77,6 +77,8 @@ app.innerHTML = `
     timer = setTimeout(finish, 6100)
   }
   const playAudio = () => {
+    audio.preload = 'auto'
+    audio.src = '/assets/intro.mp3'
     audio.play().then(() => {
       if (disposed || silenced) audio.pause()
     }).catch(() => {
@@ -144,7 +146,8 @@ app.innerHTML = `
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('keyup', onKeyUp, true)
   audio.addEventListener('play', onPlay)
-  if (reduced || seen) finish()
+  // Without the intro the role buttons must not wait for its delayed entrance: show the skipped screen at once.
+  if (reduced || seen) skip()
   else {
     playVisual()
     playAudio()
