@@ -22,7 +22,8 @@ const people = [
 // Four live requests, then one done and one cancelled for the folded list below them.
 const requests = Array.from({ length: 6 }, (_, index) => ({
   id: `request-${index}`, team: index % 2 ? `${201 + index}` : '123456789012345678901234567890', gender: 'Male', need: index % 2 ? 'Bathroom' : 'Prayer', needsWudhu: index % 2 === 0,
-  status: ['assigned', 'picked_up', 'assigned', 'picked_up', 'done', 'cancelled'][index], volunteerId: 'volunteer', createdById: 'usher', createdAt: '2026-12-09T14:20:00.000Z',
+  status: ['assigned', 'picked_up', 'assigned', 'picked_up', 'done', 'cancelled'][index], volunteerId: 'volunteer',
+  personCount: [3, 1, 2, 1, 3, 2][index], ...(index % 2 ? {} : { note: index ? 'المشارك في الصف الأخير، يحتاج مساعدة في المشي' : `Seat B12 near the stage door, uses crutches ${'x'.repeat(60)}` }), createdById: 'usher', createdAt: '2026-12-09T14:20:00.000Z',
   events: [{ type: 'Request created', at: '2026-12-09T14:20:00.000Z', by: longName }, { type: 'Assigned automatically', at: '2026-12-09T14:20:00.000Z', by: 'System' }],
 }))
 const reports = [], errors = []
@@ -143,6 +144,8 @@ try {
       await page.locator('[name=need]').selectOption('Prayer')
       await page.getByLabel('Needs Wudhu before prayer').check()
       await page.locator('[name=team]').fill('123456789012345678901234567890')
+      await page.getByRole('radio', { name: '3', exact: true }).check()
+      await page.getByLabel('Note (optional)').fill(`Seat B12 near the stage door ${'x'.repeat(80)}`)
     }
     await page.locator('.request-timeline').first().evaluate((element) => { element.open = true })
     await page.evaluate(() => scrollTo(0, 0))

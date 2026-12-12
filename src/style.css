@@ -621,6 +621,22 @@ h1,h2 { color: #f3f4f6; }
 .finished-count { min-width: 24px; padding: 2px 8px; border-radius: 999px; color: #07101a; background: #f2c46d; font-size: 12px; text-align: center; }
 #finished-request-list { padding: 0 12px; }
 #finished-request-list .admin-request:last-child { border-bottom: 0; }
+/* Number of participants: three boxes, one chosen. The transparent radio covers its box, so a tap anywhere picks it. */
+.count-field { min-width: 0; margin: 0; padding: 0; border: 0; color: #b5bfcd; }
+.count-field legend { padding: 0; margin-bottom: 7px; }
+.count-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.request-form .count-options label { position: relative; display: block; }
+.request-form .count-options input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.count-options span { display: flex; align-items: center; justify-content: center; height: 48px; border: 1px solid #30394a; border-radius: 9px; background: #0d121a; color: #e6ebf2; font: 800 18px Montserrat, sans-serif; }
+.count-options input:checked + span { border-color: #f2c46d; background: #f2c46d; color: #07101a; }
+.count-options input:focus-visible + span { outline: 2px solid #f2c46d; outline-offset: 2px; }
+.request-form textarea { min-height: 76px; padding: 10px 12px; border: 1px solid #30394a; border-radius: 9px; color: #fff; background: #0d121a; font: inherit; font-size: 16px; line-height: 1.4; resize: vertical; }
+.request-form textarea::placeholder { color: #6f7b8f; }
+/* The usher's note, shown to the admin, the volunteer and the usher. */
+.request-note { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; padding: 8px 10px; border-left: 3px solid #f2c46d; border-radius: 8px; background: #151c28; }
+.request-note > span { color: #f2c46d; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.request-note p { margin: 0; color: #e6ebf2; font-size: 13px; line-height: 1.45; text-align: start; white-space: pre-line; overflow-wrap: anywhere; }
+.task-card .request-note { margin: 0 0 14px; }
 .task-meta { gap: 12px; align-items: flex-start; }
 .task-meta small { max-width: 150px; text-align: right; }
 .live-dot { white-space: nowrap; font-size: 12px; }
