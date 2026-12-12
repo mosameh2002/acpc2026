@@ -191,6 +191,17 @@ try {
   await expect(admin.locator('.request-status')).toHaveText('done', { timeout: 8000 })
   await expect(usher.locator('#recent-requests')).toContainText('done', { timeout: 8000 })
   console.log('PASS optional Wudhu under Prayer, reset when switching request type, multi-device Prayer + Wudhu → assignment → pickup → done')
+  // A finished request leaves the live list for its own folded list below it.
+  await expect(admin.locator('#admin-request-list .admin-request')).toHaveCount(0)
+  await expect(admin.locator('#admin-request-list')).toContainText('No active requests')
+  await expect(admin.locator('#finished-count')).toHaveText('1')
+  const finishedRow = admin.locator('#finished-request-list .admin-request').filter({ hasText: 'Team 42' })
+  await expect(finishedRow).toBeHidden()
+  await admin.locator('#finished-requests > summary').click()
+  await expect(finishedRow).toBeVisible()
+  await expect(finishedRow.locator('select')).toBeDisabled()
+  await expect(finishedRow.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled()
+  console.log('PASS done requests move out of the live list into their own folded list')
 
   await admin.locator('#add-person').click()
   await admin.locator('#person-name').fill('Added Volunteer')
@@ -327,6 +338,10 @@ try {
   const waiting = admin.locator('.admin-request').filter({ hasText: 'Team 52' })
   await expect(admin.locator('.admin-request').filter({ hasText: 'Team 51' }).locator('select')).toHaveValue('male')
   await expect(waiting.locator('.request-status')).toHaveText('pending')
+  // Test MC Male already has Team 51, so the waiting request does not offer that volunteer until the capacity is raised.
+  await expect(admin.locator('.admin-request').filter({ hasText: 'Team 51' }).locator('select option:checked')).toHaveText('Test MC Male')
+  await expect(waiting.locator('select option', { hasText: 'Test MC Male' })).toHaveCount(0)
+  await expect(waiting.locator('select option:disabled')).toHaveText('No free male volunteer')
   await capacity.selectOption('2')
   await expect(admin.locator('.notice-region')).toContainText('Test MC Male can now take up to 2 requests at once.')
   await expect(waiting.locator('select')).toHaveValue('male', { timeout: 8000 })
@@ -360,6 +375,50 @@ try {
   await admin.getByRole('button', { name: 'Cancel request', exact: true }).click()
   await expect(retried.locator('.request-status')).toHaveText('cancelled')
   console.log('PASS a request whose answer was lost is created once when tapped again')
+  {
+    // The browser may translate the page, e.g. into Arabic, as Chrome does: options get the translated words,
+    // other text is wrapped in <font> elements, and content added later is translated too.
+    const translate = (page) => page.evaluate(() => {
+      const words = { Male: 'ذكر', Female: 'أنثى', Smoking: 'تدخين', Bathroom: 'حمام', Prayer: 'صلاة' }, translated = new WeakSet()
+      const translateText = (root) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = []
+        while (walker.nextNode()) { const node = walker.currentNode; if (node.data.trim() && !translated.has(node) && !node.parentElement?.closest('script, style, font')) found.push(node) }
+        for (const node of found) {
+          const text = words[node.data.trim()] ?? `ترجمة ${node.data.trim()}`
+          if (node.parentElement?.tagName === 'OPTION') { node.data = text; translated.add(node); continue }
+          const outer = document.createElement('font'), inner = document.createElement('font'); inner.textContent = text; outer.append(inner); node.replaceWith(outer)
+        }
+      }
+      translateText(document.body)
+      new MutationObserver((changes) => { for (const change of changes) for (const node of change.addedNodes) if (node.nodeType === Node.TEXT_NODE || node.nodeName !== 'FONT') translateText(node.nodeType === Node.TEXT_NODE ? node.parentNode : node) }).observe(document.body, { childList: true, subtree: true })
+    })
+    const translatedUsher = await signIn('Usher', '818181', true), translatedAdmin = await signIn('Admin', '919191')
+    await expect(translatedAdmin.locator('.live-dot')).toHaveText('Live')
+    for (const page of [translatedUsher, translatedAdmin]) await translate(page)
+    await expect(translatedUsher.locator('[name=gender] option[value=Female]')).toHaveText('أنثى')
+    // Marks parts that nothing changes, to show they are not rewritten (back into English) by the next update.
+    await translatedAdmin.evaluate(() => { document.querySelector('#staff-list .staff-row').dataset.kept = 'yes'; document.querySelector('.live-dot font').dataset.kept = 'yes' })
+    await translatedUsher.locator('[name=team]').fill('71')
+    await translatedUsher.locator('[name=gender]').selectOption({ label: 'أنثى' })
+    await translatedUsher.locator('[name=need]').selectOption({ label: 'صلاة' })
+    await translatedUsher.locator('[name=needsWudhu]').check()
+    await translatedUsher.locator('#request-form button[type=submit]').click()
+    await expect(translatedUsher.locator('[name=team]')).toHaveValue('')
+    await expect(translatedUsher.locator('#request-form .form-error')).toBeEmpty()
+    await expect(admin.locator('.admin-request').filter({ hasText: 'Team 71' })).toContainText('Female · Prayer + Wudhu', { timeout: 8000 })
+    const translatedRow = translatedAdmin.locator('#admin-request-list .admin-request').filter({ hasText: 'Team 71' })
+    await expect(translatedRow).toContainText('ترجمة', { timeout: 8000 })
+    await expect(translatedRow.locator('select option:checked')).toContainText('Test MC Female')
+    // Taps land on the translated words inside each button.
+    await translatedRow.locator('[data-action=cancel] font font').click()
+    await translatedAdmin.locator('dialog .modal-confirm font font').click()
+    await expect(translatedAdmin.locator('#finished-request-list .admin-request').filter({ hasText: 'Team 71' })).toHaveCount(1, { timeout: 8000 })
+    await expect(admin.locator('.admin-request').filter({ hasText: 'Team 71' }).locator('.request-status')).toHaveText('cancelled', { timeout: 8000 })
+    await expect(translatedAdmin.locator('#staff-list .staff-row[data-kept=yes]')).toHaveCount(1)
+    await expect(translatedAdmin.locator('.live-dot font[data-kept=yes]')).toHaveCount(1)
+    for (const page of [translatedUsher, translatedAdmin]) await page.context().close()
+  }
+  console.log('PASS a page translated into Arabic sends the chosen gender and request, its buttons work, and unchanged parts stay translated')
   await admin.screenshot({ path: path.join(artifacts, 'admin-desktop.png'), fullPage: true })
   await usher.screenshot({ path: path.join(artifacts, 'usher-mobile.png'), fullPage: true })
   for (const page of [admin, usher, volunteer]) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))

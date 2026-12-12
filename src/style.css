@@ -610,6 +610,17 @@ h1,h2 { color: #f3f4f6; }
 .request-timeline li { margin: 10px 0; }
 .request-timeline span { display: block; font-size: 11px; }
 .task-card .request-timeline { margin-top: 12px; }
+/* Done and cancelled requests: their own folded list under the live ones. */
+.finished-requests { margin-top: 16px; border: 1px solid #202735; border-radius: 12px; background: #0c1119; }
+.finished-requests > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; color: #c1cbda; font-weight: 700; list-style: none; cursor: pointer; }
+.finished-requests > summary::-webkit-details-marker { display: none; }
+.finished-requests > summary::before { content: '▸'; color: #f2c46d; }
+.finished-requests[open] > summary::before { content: '▾'; }
+.finished-requests[open] > summary { border-bottom: 1px solid #202735; }
+.finished-requests > summary:focus-visible { outline: 2px solid #f2c46d; outline-offset: 2px; border-radius: 12px; }
+.finished-count { min-width: 24px; padding: 2px 8px; border-radius: 999px; color: #07101a; background: #f2c46d; font-size: 12px; text-align: center; }
+#finished-request-list { padding: 0 12px; }
+#finished-request-list .admin-request:last-child { border-bottom: 0; }
 .task-meta { gap: 12px; align-items: flex-start; }
 .task-meta small { max-width: 150px; text-align: right; }
 .live-dot { white-space: nowrap; font-size: 12px; }

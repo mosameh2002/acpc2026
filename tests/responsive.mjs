@@ -19,9 +19,10 @@ const people = [
   { id: 'long-volunteer', name: unbrokenName, role: 'volunteer', gender: 'Male', available: true },
   ...Array.from({ length: 8 }, (_, index) => ({ id: `person-${index}`, name: `${index % 2 ? longName : 'Mohamed Saafan'} ${index + 1}`, role: index % 3 ? 'volunteer' : 'usher', gender: index % 2 ? 'Female' : 'Male', available: index % 3 !== 0 })),
 ]
-const requests = Array.from({ length: 4 }, (_, index) => ({
+// Four live requests, then one done and one cancelled for the folded list below them.
+const requests = Array.from({ length: 6 }, (_, index) => ({
   id: `request-${index}`, team: index % 2 ? `${201 + index}` : '123456789012345678901234567890', gender: 'Male', need: index % 2 ? 'Bathroom' : 'Prayer', needsWudhu: index % 2 === 0,
-  status: index % 2 ? 'picked_up' : 'assigned', volunteerId: 'volunteer', createdById: 'usher', createdAt: '2026-12-09T14:20:00.000Z',
+  status: ['assigned', 'picked_up', 'assigned', 'picked_up', 'done', 'cancelled'][index], volunteerId: 'volunteer', createdById: 'usher', createdAt: '2026-12-09T14:20:00.000Z',
   events: [{ type: 'Request created', at: '2026-12-09T14:20:00.000Z', by: longName }, { type: 'Assigned automatically', at: '2026-12-09T14:20:00.000Z', by: 'System' }],
 }))
 const reports = [], errors = []
@@ -101,6 +102,8 @@ async function signIn(role) {
 try {
   const admin = await signIn('admin')
   await admin.locator('.request-timeline').first().evaluate((element) => { element.open = true })
+  await expect(admin.locator('#finished-count')).toHaveText('2')
+  await admin.locator('#finished-requests').evaluate((element) => { element.open = true })
   await inspectSizes(admin, 'admin-dashboard')
   for (const [width, height] of sizes) {
     await admin.setViewportSize({ width, height })

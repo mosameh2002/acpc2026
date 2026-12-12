@@ -27,6 +27,32 @@ const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => (
 const date = (value: string) => new Date(value).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium' })
 const active = (item: Movement) => !['done', 'cancelled'].includes(item.status)
 const requestNeed = (item: Movement) => item.need === 'Wudhu' || (item.need === 'Prayer' && item.needsWudhu) ? 'Prayer + Wudhu' : item.need
+// The page is rewritten only where something changed. When the browser translates it (e.g. into Arabic),
+// everything else keeps its translation instead of switching back to English on every update.
+const written = new WeakMap<Element, string>()
+function setContent(element: Element | null, content: string, asText = false) {
+  const key = (asText ? 't' : 'h') + content
+  if (!element || written.get(element) === key) return
+  written.set(element, key)
+  if (asText) element.textContent = content; else element.innerHTML = content
+}
+// Each row is one element: unchanged rows stay as they are, so they keep their translation and open timeline.
+function setRows(container: Element | null, rows: string[], empty: string) {
+  if (!container) return
+  if (!rows.length) { setContent(container, empty); return }
+  written.delete(container)
+  const spare = new Map<string, Element[]>()
+  for (const child of container.children) { const key = written.get(child); if (key) spare.set(key, [...(spare.get(key) ?? []), child]) }
+  const template = document.createElement('template')
+  container.replaceChildren(...rows.map((html) => {
+    const kept = spare.get(`h${html}`)?.shift()
+    if (kept) return kept
+    template.innerHTML = html
+    const row = template.content.firstElementChild!
+    written.set(row, `h${html}`)
+    return row
+  }))
+}
 let db: State = { people: [], requests: [], emergency: false }
 let login: Login | null = null
 let intro: ReturnType<typeof mountIntro> | undefined
@@ -59,9 +85,10 @@ async function api<T>(path: string, method = 'GET', body?: unknown, token = logi
 function notice(message: string, error = false, notificationId?: string) {
   let region = document.querySelector<HTMLElement>('.notice-region')
   if (!region) { region = document.createElement('div'); region.className = 'notice-region'; document.body.append(region) }
-  if ([...region.children].some((el) => el.querySelector('span')?.textContent === message)) return
+  // Compared with the message itself: a translated page shows other words.
+  if ([...region.children].some((el) => (el as HTMLElement).dataset.message === message)) return
   const element = document.createElement('div')
-  element.className = `notice${error ? ' notice-error' : ''}`; element.setAttribute('role', error ? 'alert' : 'status')
+  element.className = `notice${error ? ' notice-error' : ''}`; element.setAttribute('role', error ? 'alert' : 'status'); element.dataset.message = message
   if (notificationId) element.dataset.notificationId = notificationId
   const content = document.createElement('div'); content.className = 'notice-content'
   const text = document.createElement('span'); text.textContent = message
@@ -165,9 +192,9 @@ function shell(title: string, body: string) {
 function render() {
   if (!login) return
   signature = ''
-  if (login.person.role === 'admin') app.innerHTML = shell('Control Dashboard', `<div class="stats-grid" id="stats"></div><div class="admin-layout"><section class="panel live-requests"><div class="panel-title"><h2>Live requests</h2><button class="emergency-button" data-action="emergency" id="emergency-button">Emergency alert</button></div><p class="help-text">Requests are assigned automatically. Choose a volunteer below to change an assignment before pickup.</p><div id="admin-request-list"></div></section><section class="panel staff-panel"><div class="panel-title"><div><p class="section-eyebrow">People &amp; access</p><h2>Team management</h2></div><div class="staff-actions"><button class="small-button bulk-button" id="bulk-add-person" data-action="bulk">Bulk Add</button><button class="small-button" id="add-person" data-action="add">+ Add</button></div></div><p class="staff-description">Your team directory. Add people, manage availability and remove access. Tap a name to see its passcode. Capacity sets how many active requests a volunteer can take at once.</p><div id="team-summary" class="team-summary"></div><div class="staff-filters"><label><span class="sr-only">Search team members</span><input id="staff-search" type="search" placeholder="Search by name…" autocomplete="off" /></label><label><span class="sr-only">Filter by role</span><select id="staff-role-filter"><option value="all">All roles</option><option value="volunteer">MC Volunteers</option><option value="usher">Ushers</option></select></label></div><div class="staff-list-heading"><label class="select-shown"><input type="checkbox" id="staff-select-all" aria-label="Select all shown team members" /><span>Select shown</span></label><span id="staff-count"></span></div><div id="staff-list"></div><div class="staff-selection"><p id="selection-summary" role="status">Select people to manage access.</p><div class="selection-actions"><button type="button" class="text-button" id="clear-selection" data-action="clear-selection" disabled>Clear</button><button type="button" class="danger-button" id="delete-selected" data-action="delete-selected" disabled>Delete selected</button></div></div><p class="staff-footnote">Changes are saved automatically. Admin accounts are protected.</p></section></div>`)
+  if (login.person.role === 'admin') app.innerHTML = shell('Control Dashboard', `<div class="stats-grid" id="stats"></div><div class="admin-layout"><section class="panel live-requests"><div class="panel-title"><h2>Live requests</h2><button class="emergency-button" data-action="emergency" id="emergency-button">Emergency alert</button></div><p class="help-text">Requests are assigned automatically, one MC volunteer each. Choose a volunteer below to change an assignment before pickup. Volunteers at full capacity are not listed until they finish a request.</p><div id="admin-request-list"></div><details class="finished-requests" id="finished-requests" hidden><summary>Done &amp; cancelled <span class="finished-count" id="finished-count"></span></summary><div id="finished-request-list"></div></details></section><section class="panel staff-panel"><div class="panel-title"><div><p class="section-eyebrow">People &amp; access</p><h2>Team management</h2></div><div class="staff-actions"><button class="small-button bulk-button" id="bulk-add-person" data-action="bulk">Bulk Add</button><button class="small-button" id="add-person" data-action="add">+ Add</button></div></div><p class="staff-description">Your team directory. Add people, manage availability and remove access. Tap a name to see its passcode. Capacity sets how many active requests a volunteer can take at once.</p><div id="team-summary" class="team-summary"></div><div class="staff-filters"><label><span class="sr-only">Search team members</span><input id="staff-search" type="search" placeholder="Search by name…" autocomplete="off" /></label><label><span class="sr-only">Filter by role</span><select id="staff-role-filter"><option value="all">All roles</option><option value="volunteer">MC Volunteers</option><option value="usher">Ushers</option></select></label></div><div class="staff-list-heading"><label class="select-shown"><input type="checkbox" id="staff-select-all" aria-label="Select all shown team members" /><span>Select shown</span></label><span id="staff-count"></span></div><div id="staff-list"></div><div class="staff-selection"><p id="selection-summary" role="status">Select people to manage access.</p><div class="selection-actions"><button type="button" class="text-button" id="clear-selection" data-action="clear-selection" disabled>Clear</button><button type="button" class="danger-button" id="delete-selected" data-action="delete-selected" disabled>Delete selected</button></div></div><p class="staff-footnote">Changes are saved automatically. Admin accounts are protected.</p></section></div>`)
   else if (login.person.role === 'usher') {
-    app.innerHTML = shell('Create request', `<div class="usher-layout"><form id="request-form" class="panel request-form"><h2>New movement request</h2><label>Team number<input name="team" required inputmode="numeric" maxlength="30" placeholder="Team number" /></label><label>Gender<select name="gender"><option>Male</option><option>Female</option></select></label><label>Request<select name="need"><option>Smoking</option><option>Bathroom</option><option>Prayer</option></select></label><div id="prayer-options" class="prayer-options" hidden><label class="checkbox-option"><input type="checkbox" name="needsWudhu" disabled />Needs Wudhu before prayer</label></div><p class="form-error" role="alert"></p><button class="primary-button" type="submit">Create request</button></form><section class="panel recent-panel"><h2>My recent requests</h2><div id="recent-requests" class="request-list"></div></section></div>`)
+    app.innerHTML = shell('Create request', `<div class="usher-layout"><form id="request-form" class="panel request-form"><h2>New movement request</h2><label>Team number<input name="team" required inputmode="numeric" maxlength="30" placeholder="Team number" /></label><label>Gender<select name="gender"><option value="Male">Male</option><option value="Female">Female</option></select></label><label>Request<select name="need"><option value="Smoking">Smoking</option><option value="Bathroom">Bathroom</option><option value="Prayer">Prayer</option></select></label><div id="prayer-options" class="prayer-options" hidden><label class="checkbox-option"><input type="checkbox" name="needsWudhu" disabled />Needs Wudhu before prayer</label></div><p class="form-error" role="alert"></p><button class="primary-button" type="submit">Create request</button></form><section class="panel recent-panel"><h2>My recent requests</h2><div id="recent-requests" class="request-list"></div></section></div>`)
     app.querySelector('form')!.onsubmit = async (event) => {
       event.preventDefault(); const form = event.currentTarget as HTMLFormElement, button = form.querySelector<HTMLButtonElement>('button')!
       if (button.disabled) return; button.disabled = true; form.querySelector('.form-error')!.textContent = ''
@@ -202,15 +229,28 @@ function update() {
   const expanded = [...app.querySelectorAll<HTMLElement>('[data-request-id]:has(details[open])')].map((el) => el.dataset.requestId)
   // Keep in step with the emergency notification text in the backend (src/notifications.js).
   const emergencyMessage = login!.person.role === 'volunteer' ? 'Please pick up all old requests first, as a priority, and stay organized to keep the contest floor calm. Thank you for staying focused, you’re doing a great job! 💪' : login!.person.role === 'usher' ? 'MC volunteers are picking up all old requests first. Please stay organized, double-check details before sending a request, and help keep the contest floor calm. Thank you, you’re doing a great job! 💪' : 'MC volunteers have been asked to pick up all old requests first. Watch the oldest requests and help everyone stay organized to keep the contest floor calm. Thank you for leading the team! 💪'
-  app.querySelector('#emergency-banner')!.innerHTML = db.emergency ? `<div class="emergency-banner" role="alert"><strong>🚨 Emergency alert: priority mode</strong><span>${emergencyMessage}</span></div>` : ''
+  setContent(app.querySelector('#emergency-banner'), db.emergency ? `<div class="emergency-banner" role="alert"><strong>🚨 Emergency alert: priority mode</strong><span>${emergencyMessage}</span></div>` : '')
   app.querySelector('.dashboard-shell')!.classList.toggle('emergency-active', db.emergency && login.person.role === 'volunteer')
   if (login.person.role === 'admin') {
-    app.querySelector('#stats')!.innerHTML = `<article class="stat"><span>Active requests</span><strong>${db.requests.filter(active).length}</strong></article><article class="stat"><span>Volunteers</span><strong>${db.people.filter((p) => p.role === 'volunteer').length}</strong></article><article class="stat"><span>Completed</span><strong>${db.requests.filter((r) => r.status === 'done').length}</strong></article>`
-    app.querySelector('#emergency-button')!.textContent = db.emergency ? 'Stop emergency' : 'Emergency alert'
-    app.querySelector('#admin-request-list')!.innerHTML = db.requests.slice().reverse().map((r) => `<article class="admin-request" data-request-id="${esc(r.id)}"><div><b>Team ${esc(r.team)}</b><span>${esc(r.gender)} · ${esc(requestNeed(r))}</span><small>${date(r.createdAt)}</small><strong class="request-status">${r.status.replace('_', ' ')}</strong></div><label class="assignment-field"><span>Assigned volunteer</span><select class="assign-select" data-assign="${esc(r.id)}" aria-label="Assigned volunteer for team ${esc(r.team)}" ${['pending', 'assigned'].includes(r.status) ? '' : 'disabled'}><option value="">Unassigned</option>${db.people.filter((p) => p.role === 'volunteer' && p.gender === r.gender && (p.available || p.id === r.volunteerId)).map((p) => `<option value="${esc(p.id)}" ${p.id === r.volunteerId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label><button class="cancel-request" data-action="cancel" data-id="${esc(r.id)}" ${active(r) ? '' : 'disabled'}>Cancel</button>${timeline(r)}</article>`).join('') || '<p class="empty-state">No requests</p>'
+    setContent(app.querySelector('#stats'), `<article class="stat"><span>Active requests</span><strong>${db.requests.filter(active).length}</strong></article><article class="stat"><span>Volunteers</span><strong>${db.people.filter((p) => p.role === 'volunteer').length}</strong></article><article class="stat"><span>Completed</span><strong>${db.requests.filter((r) => r.status === 'done').length}</strong></article>`)
+    setContent(app.querySelector('#emergency-button'), db.emergency ? 'Stop emergency' : 'Emergency alert', true)
+    // Active requests per volunteer, counted as the backend counts them: a volunteer at full capacity is not offered.
+    const load = new Map<string, number>()
+    for (const r of db.requests) if (r.volunteerId && active(r)) load.set(r.volunteerId, (load.get(r.volunteerId) ?? 0) + 1)
+    const requestRow = (r: Movement) => {
+      const open = ['pending', 'assigned'].includes(r.status)
+      const choices = db.people.filter((p) => p.role === 'volunteer' && (p.id === r.volunteerId || (open && p.gender === r.gender && p.available && (load.get(p.id) ?? 0) < (p.capacity ?? 1))))
+      return `<article class="admin-request" data-request-id="${esc(r.id)}"><div><b>Team ${esc(r.team)}</b><span>${esc(r.gender)} · ${esc(requestNeed(r))}</span><small>${date(r.createdAt)}</small><strong class="request-status">${r.status.replace('_', ' ')}</strong></div><label class="assignment-field"><span>Assigned volunteer</span><select class="assign-select" data-assign="${esc(r.id)}" aria-label="Assigned volunteer for team ${esc(r.team)}" ${open ? '' : 'disabled'}><option value="">Unassigned</option>${choices.map((p) => `<option value="${esc(p.id)}" ${p.id === r.volunteerId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}${open && !choices.length ? `<option value="" disabled>No free ${esc(r.gender.toLowerCase())} volunteer</option>` : ''}</select></label><button class="cancel-request" data-action="cancel" data-id="${esc(r.id)}" ${active(r) ? '' : 'disabled'}>Cancel</button>${timeline(r)}</article>`
+    }
+    // Requests still in progress stay on top; done and cancelled ones move to their own list below.
+    const newest = db.requests.slice().reverse(), finished = newest.filter((r) => !active(r))
+    setRows(app.querySelector('#admin-request-list'), newest.filter(active).map(requestRow), '<p class="empty-state">No active requests</p>')
+    app.querySelector<HTMLElement>('#finished-requests')!.hidden = !finished.length
+    setContent(app.querySelector('#finished-count'), String(finished.length), true)
+    setRows(app.querySelector('#finished-request-list'), finished.map(requestRow), '')
     renderStaff()
-  } else if (login.person.role === 'usher') app.querySelector('#recent-requests')!.innerHTML = db.requests.slice().reverse().map((r) => `<article class="request-row" data-request-id="${esc(r.id)}"><div><b>Team ${esc(r.team)}</b><span>${r.gender} · ${esc(requestNeed(r))}</span></div><div><small>${date(r.createdAt)}</small><strong>${r.status.replace('_', ' ')}${r.volunteerId ? ` · ${esc(db.people.find((p) => p.id === r.volunteerId)?.name || 'Volunteer')}` : ''}</strong></div>${timeline(r)}</article>`).join('') || '<p class="empty-state">No requests yet</p>'
-  else app.querySelector('#tasks')!.innerHTML = db.requests.filter((r) => r.volunteerId === login!.person.id && active(r)).map((r) => `<article class="task-card ${r.status === 'picked_up' ? 'picked' : ''}" data-request-id="${esc(r.id)}"><div class="task-top"><span>${esc(requestNeed(r))}</span><b>Team ${esc(r.team)}</b></div><div class="task-meta"><span>${r.gender}</span><small>Created ${date(r.createdAt)}</small></div><button class="task-action ${r.status === 'picked_up' ? 'done' : ''}" data-action="task" data-id="${esc(r.id)}">${r.status === 'picked_up' ? 'Done' : 'Pick up'}</button>${timeline(r)}</article>`).join('') || '<div class="panel empty-state wide">No active tasks</div>'
+  } else if (login.person.role === 'usher') setRows(app.querySelector('#recent-requests'), db.requests.slice().reverse().map((r) => `<article class="request-row" data-request-id="${esc(r.id)}"><div><b>Team ${esc(r.team)}</b><span>${r.gender} · ${esc(requestNeed(r))}</span></div><div><small>${date(r.createdAt)}</small><strong>${r.status.replace('_', ' ')}${r.volunteerId ? ` · ${esc(db.people.find((p) => p.id === r.volunteerId)?.name || 'Volunteer')}` : ''}</strong></div>${timeline(r)}</article>`), '<p class="empty-state">No requests yet</p>')
+  else setRows(app.querySelector('#tasks'), db.requests.filter((r) => r.volunteerId === login!.person.id && active(r)).map((r) => `<article class="task-card ${r.status === 'picked_up' ? 'picked' : ''}" data-request-id="${esc(r.id)}"><div class="task-top"><span>${esc(requestNeed(r))}</span><b>Team ${esc(r.team)}</b></div><div class="task-meta"><span>${r.gender}</span><small>Created ${date(r.createdAt)}</small></div><button class="task-action ${r.status === 'picked_up' ? 'done' : ''}" data-action="task" data-id="${esc(r.id)}">${r.status === 'picked_up' ? 'Done' : 'Pick up'}</button>${timeline(r)}</article>`), '<div class="panel empty-state wide">No active tasks</div>')
   app.querySelectorAll<HTMLElement>('[data-request-id]').forEach((el) => { if (expanded.includes(el.dataset.requestId)) el.querySelector('details')?.setAttribute('open', '') })
 }
 function shownStaff() {
@@ -227,12 +267,12 @@ function renderStaff() {
   const people = db.people.filter((person) => person.role !== 'admin')
   for (const id of selectedPeople) if (!people.some((person) => person.id === id)) selectedPeople.delete(id)
   const shown = shownStaff()
-  app.querySelector('#team-summary')!.innerHTML = `<span><strong>${people.filter((p) => p.role === 'volunteer').length}</strong> MC Volunteers</span><span><strong>${people.filter((p) => p.role === 'usher').length}</strong> Ushers</span>`
-  app.querySelector('#staff-count')!.textContent = `${shown.length} of ${people.length} people`
-  app.querySelector('#staff-list')!.innerHTML = shown.map((person) => {
+  setContent(app.querySelector('#team-summary'), `<span><strong>${people.filter((p) => p.role === 'volunteer').length}</strong> MC Volunteers</span><span><strong>${people.filter((p) => p.role === 'usher').length}</strong> Ushers</span>`)
+  setContent(app.querySelector('#staff-count'), `${shown.length} of ${people.length} people`, true)
+  setRows(app.querySelector('#staff-list'), shown.map((person) => {
     const initials = person.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toLocaleUpperCase()
     return `<article class="staff-row" data-person-id="${esc(person.id)}"><input class="person-select" type="checkbox" data-person-select="${esc(person.id)}" aria-label="Select ${esc(person.name)}" ${selectedPeople.has(person.id) ? 'checked' : ''} /><span class="staff-avatar ${person.role}" aria-hidden="true">${esc(initials)}</span><button type="button" class="staff-identity" data-action="passcode" data-id="${esc(person.id)}" title="Show passcode"><b>${esc(person.name)}</b><span>${names[person.role]} · ${esc(person.gender)}</span></button><div class="staff-controls">${person.role === 'volunteer' ? `<button class="availability-button" data-action="availability" data-id="${esc(person.id)}" aria-pressed="${person.available}">${person.available ? 'Available' : 'Away'}</button><label class="capacity-field" title="How many active requests this volunteer can take at once"><span>Capacity</span><select class="capacity-select" data-capacity="${esc(person.id)}" aria-label="Capacity for ${esc(person.name)}">${capacityOptions(person.capacity)}</select></label>` : ''}<button class="delete-person" data-action="delete" data-id="${esc(person.id)}" aria-label="Delete ${esc(person.name)}">Delete</button></div></article>`
-  }).join('') || `<div class="empty-state"><p>${people.length ? 'No people match your search.' : 'Your team starts here.'}</p>${people.length ? '<button class="text-button" data-action="reset-filters">Clear filters</button>' : '<button class="small-button" data-action="add">Add your first team member</button>'}</div>`
+  }), `<div class="empty-state"><p>${people.length ? 'No people match your search.' : 'Your team starts here.'}</p>${people.length ? '<button class="text-button" data-action="reset-filters">Clear filters</button>' : '<button class="small-button" data-action="add">Add your first team member</button>'}</div>`)
   updateSelection()
 }
 function updateSelection() {
@@ -244,9 +284,9 @@ function updateSelection() {
   selectAll.disabled = !shown.length
   app.querySelectorAll<HTMLInputElement>('[data-person-select]').forEach((input) => { input.checked = selectedPeople.has(input.dataset.personSelect!) })
   const count = selectedPeople.size
-  app.querySelector('#selection-summary')!.textContent = count ? `${count} selected${count > selectedShown ? ' across all filters' : ''}` : 'Select people to manage access.'
+  setContent(app.querySelector('#selection-summary'), count ? `${count} selected${count > selectedShown ? ' across all filters' : ''}` : 'Select people to manage access.', true)
   const remove = app.querySelector<HTMLButtonElement>('#delete-selected')!
-  remove.textContent = count ? `Delete selected (${count})` : 'Delete selected'
+  setContent(remove, count ? `Delete selected (${count})` : 'Delete selected', true)
   remove.disabled = !count
   app.querySelector<HTMLButtonElement>('#clear-selection')!.disabled = !count
 }
@@ -272,11 +312,11 @@ function updateNotifications() {
   const items = db.notifications || []
   const unread = db.unreadNotificationCount ?? items.filter((n) => !n.readAt).length
   const toggle = app.querySelector<HTMLButtonElement>('#notifications-toggle')
-  if (toggle) { toggle.innerHTML = `Notifications${unread ? `<span class="notifications-count">${unread > 99 ? '99+' : unread}</span>` : ''}`; toggle.dataset.unreadCount = String(unread); toggle.setAttribute('aria-label', `Notifications, ${unread} unread`) }
+  if (toggle) { setContent(toggle, `Notifications${unread ? `<span class="notifications-count">${unread > 99 ? '99+' : unread}</span>` : ''}`); toggle.dataset.unreadCount = String(unread); toggle.setAttribute('aria-label', `Notifications, ${unread} unread`) }
   const content = document.querySelector<HTMLElement>('.inbox-content')
   if (content) {
     const focused = (document.activeElement as HTMLElement)?.dataset.notificationRead
-    content.innerHTML = inboxContent()
+    setContent(content, inboxContent())
     if (focused) content.querySelector<HTMLButtonElement>(`[data-notification-read="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
   }
   if (notificationsLoaded && document.visibilityState === 'visible' && !deviceNotifications?.isEnabled()) {
@@ -288,7 +328,8 @@ function updateNotifications() {
 }
 function showNotifications() {
   if (!login) return
-  const dialog = modal('Notifications', `<div class="inbox-content">${inboxContent()}</div>`, 'Done')
+  const dialog = modal('Notifications', '<div class="inbox-content"></div>', 'Done')
+  setContent(dialog.querySelector('.inbox-content'), inboxContent())
   dialog.classList.add('inbox-modal'); dialog.querySelector('[data-close]')?.remove()
   dialog.addEventListener('click', async (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-notification-read], #mark-all-notifications-read')
@@ -307,13 +348,13 @@ async function sync() {
       const state = await api<State | { unchanged: true }>(`/api/state${db.version ? `?since=${encodeURIComponent(db.version)}` : ''}`); if (login?.token !== token) return
       if ('unchanged' in state) update()
       else { db = state; update(); updateNotifications() }
-      const dot = app.querySelector('.live-dot')!; dot.textContent = 'Live'; dot.classList.remove('offline')
+      const dot = app.querySelector('.live-dot')!; setContent(dot, 'Live', true); dot.classList.remove('offline')
       if (wasOffline) notice('You’re connected again. Your dashboard is up to date.')
       wasOffline = false
     } catch (error) {
       if (login?.token !== token) return
       if (error instanceof ApiError && error.status === 401) handleError(error)
-      else { const dot = app.querySelector('.live-dot'); if (dot) { dot.textContent = 'Reconnecting…'; dot.classList.add('offline') }; if (!wasOffline) notice('Connection lost. We’re reconnecting; updates may be delayed.', true); wasOffline = true }
+      else { const dot = app.querySelector('.live-dot'); if (dot) { setContent(dot, 'Reconnecting…', true); dot.classList.add('offline') }; if (!wasOffline) notice('Connection lost. We’re reconnecting; updates may be delayed.', true); wasOffline = true }
     }
   })().finally(() => { syncing = undefined })
   return syncing
@@ -347,7 +388,7 @@ async function showPasscode(person: Person) {
   showCreatedCredentials(dialog.querySelector('form')!, [{ ...person, passcode }], 'Passcode', 'Share this passcode only with this team member.')
 }
 function addPerson() {
-  modal('Add team member', `<label>Name<input id="person-name" name="name" class="passcode-input" placeholder="Full name" required maxlength="100" /></label><label>Role<select id="person-role" name="role" class="passcode-input"><option value="volunteer">MC Volunteer</option><option value="usher">Usher</option></select></label><label>Gender<select id="person-gender" name="gender" class="passcode-input"><option>Male</option><option>Female</option></select></label><p class="help-text">A unique 4-digit passcode will be generated automatically.</p>`, 'Add', async (form) => {
+  modal('Add team member', `<label>Name<input id="person-name" name="name" class="passcode-input" placeholder="Full name" required maxlength="100" /></label><label>Role<select id="person-role" name="role" class="passcode-input"><option value="volunteer">MC Volunteer</option><option value="usher">Usher</option></select></label><label>Gender<select id="person-gender" name="gender" class="passcode-input"><option value="Male">Male</option><option value="Female">Female</option></select></label><p class="help-text">A unique 4-digit passcode will be generated automatically.</p>`, 'Add', async (form) => {
     const person = await api<CreatedPerson>('/api/people', 'POST', Object.fromEntries(new FormData(form)))
     await sync()
     showCreatedCredentials(form, [person])
@@ -356,7 +397,7 @@ function addPerson() {
 }
 function bulkAdd() {
   const added: CreatedPerson[] = []
-  const row = () => `<div class="bulk-person"><label>Name<input name="name" class="passcode-input" required maxlength="100" /></label><label>Role<select name="role" class="passcode-input"><option value="volunteer">MC Volunteer</option><option value="usher">Usher</option></select></label><label>Gender<select name="gender" class="passcode-input"><option>Male</option><option>Female</option></select></label><button type="button" class="secondary-button remove-row">Remove</button></div>`
+  const row = () => `<div class="bulk-person"><label>Name<input name="name" class="passcode-input" required maxlength="100" /></label><label>Role<select name="role" class="passcode-input"><option value="volunteer">MC Volunteer</option><option value="usher">Usher</option></select></label><label>Gender<select name="gender" class="passcode-input"><option value="Male">Male</option><option value="Female">Female</option></select></label><button type="button" class="secondary-button remove-row">Remove</button></div>`
   const dialog = modal('Bulk add team members', `<p>Enter each person’s name, role and gender. A unique 4-digit passcode will be generated for each person.</p><div id="bulk-created"></div><div id="bulk-people">${row()}${row()}</div><button type="button" class="small-button" id="add-row">+ Add row</button>`, 'Add team members', async (form) => {
     const people = [...form.querySelectorAll('.bulk-person')].map((el) => ({ name: el.querySelector<HTMLInputElement>('[name=name]')!.value, role: el.querySelector<HTMLSelectElement>('[name=role]')!.value, gender: el.querySelector<HTMLSelectElement>('[name=gender]')!.value }))
     const result = await api<{ added: CreatedPerson[]; rejected: { row: number; reason: string }[] }>('/api/people/bulk', 'POST', { people })
