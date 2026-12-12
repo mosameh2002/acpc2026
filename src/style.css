@@ -662,6 +662,14 @@ dialog .generated-passcode { font: 700 24px ui-monospace, monospace; letter-spac
 .staff-controls button { font-size: 11px; padding: 0 10px; cursor: pointer; }
 .staff-controls .delete-person { border-color: #483744; color: #e3a4a9; }
 .staff-controls .availability-button { background: #19352b55; }
+/* The name opens the passcode: it reads as text but works as a button. */
+.staff-row .staff-identity { height: auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 2px 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.staff-row .staff-avatar { cursor: pointer; }
+.staff-row .staff-identity:hover b { color: #f2c46d; text-decoration: underline; text-underline-offset: 3px; }
+.staff-row .staff-identity:focus-visible { outline: 2px solid #f2c46d; outline-offset: 3px; }
+.capacity-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.capacity-select { height: 36px; padding: 0 8px; border: 1px solid #5b4a2a; border-radius: 8px; color: #f2c46d; background: #0b121e; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.capacity-select:focus-visible { outline: 2px solid #f2c46d; outline-offset: 2px; }
 .staff-selection { display: grid; gap: 10px; margin-top: 16px; padding: 14px; border: 1px solid #36435a; border-radius: 12px; background: #0a111d; }
 .staff-selection p { margin: 0; color: #cbd6e7; font-size: 12px; }
 .selection-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }

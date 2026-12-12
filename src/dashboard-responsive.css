@@ -270,7 +270,7 @@ dialog .modal-card > form > p {
   .stat strong { font-size: 30px; }
   .dashboard-header { gap: 12px; }
   .staff-panel,.live-requests,.request-form,.recent-panel { padding: 18px; }
-  .small-button,.emergency-button,.cancel-request,.assign-select,
+  .small-button,.emergency-button,.cancel-request,.assign-select,.capacity-select,
   .staff-row button,.danger-button,.text-button {
     min-height: 44px;
     height: auto;
@@ -307,6 +307,6 @@ dialog .modal-card > form > p {
 }
 
 @media (pointer: coarse) and (min-width: 701px) {
-  .small-button,.emergency-button,.cancel-request,.assign-select,
+  .small-button,.emergency-button,.cancel-request,.assign-select,.capacity-select,
   .staff-row button,.danger-button,.text-button { min-height: 44px; height: auto; }
 }

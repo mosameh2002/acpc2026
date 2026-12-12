@@ -86,6 +86,7 @@ async function signIn(role) {
       result = { added: body.people.map((person) => ({ ...person, id: `generated-${++nextId}`, available: true, passcode: String(4000 + nextId) })), rejected: [] }
       db.people.push(...result.added)
     } else if (pathname === '/api/logout') result = { ok: true }
+    else if (/^\/api\/people\/[^/]+\/passcode$/.test(pathname)) result = { id: decodeURIComponent(pathname.split('/')[3]), passcode: '4321' }
     else throw new Error(`Unexpected API route in read-only visual audit: ${pathname}`)
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(result) })
   })
@@ -105,6 +106,10 @@ try {
     await admin.locator('.staff-panel').scrollIntoViewIfNeeded()
     await inspect(admin, 'admin-people', width, height)
   }
+  await admin.locator('.staff-row').filter({ hasText: unbrokenName }).locator('[data-action=passcode]').click()
+  await expect(admin.locator('dialog .generated-passcode')).toHaveValue('4321')
+  await inspectSizes(admin, 'person-passcode')
+  await admin.locator('[data-done]').click()
   await admin.locator('#add-person').click()
   await inspectSizes(admin, 'add-person')
   await admin.locator('#person-name').fill(longName)

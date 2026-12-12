@@ -11,7 +11,7 @@ import { mountDeviceNotifications } from './device-notifications'
 import './developed-by.css'
 
 type Role = 'admin' | 'usher' | 'volunteer'
-type Person = { id: string; name: string; gender: string; role: Role; available: boolean }
+type Person = { id: string; name: string; gender: string; role: Role; available: boolean; capacity?: number }
 type CreatedPerson = Person & { passcode: string }
 type Movement = { id: string; team: string; gender: string; need: string; needsWudhu?: boolean; status: string; volunteerId?: string; createdAt: string; events: { type: string; at: string; by: string }[] }
 type InboxNotification = { id: string; title: string; body: string; kind: string; createdAt: string; readAt?: string; requestId?: string }
@@ -159,7 +159,7 @@ function shell(title: string, body: string) {
 function render() {
   if (!login) return
   signature = ''
-  if (login.person.role === 'admin') app.innerHTML = shell('Control Dashboard', `<div class="stats-grid" id="stats"></div><div class="admin-layout"><section class="panel live-requests"><div class="panel-title"><h2>Live requests</h2><button class="emergency-button" data-action="emergency" id="emergency-button">Emergency alert</button></div><p class="help-text">Requests are assigned automatically. Choose a volunteer below to change an assignment before pickup.</p><div id="admin-request-list"></div></section><section class="panel staff-panel"><div class="panel-title"><div><p class="section-eyebrow">People &amp; access</p><h2>Team management</h2></div><div class="staff-actions"><button class="small-button bulk-button" id="bulk-add-person" data-action="bulk">Bulk Add</button><button class="small-button" id="add-person" data-action="add">+ Add</button></div></div><p class="staff-description">Your team directory. Add people, manage availability and remove access.</p><div id="team-summary" class="team-summary"></div><div class="staff-filters"><label><span class="sr-only">Search team members</span><input id="staff-search" type="search" placeholder="Search by name…" autocomplete="off" /></label><label><span class="sr-only">Filter by role</span><select id="staff-role-filter"><option value="all">All roles</option><option value="volunteer">MC Volunteers</option><option value="usher">Ushers</option></select></label></div><div class="staff-list-heading"><label class="select-shown"><input type="checkbox" id="staff-select-all" aria-label="Select all shown team members" /><span>Select shown</span></label><span id="staff-count"></span></div><div id="staff-list"></div><div class="staff-selection"><p id="selection-summary" role="status">Select people to manage access.</p><div class="selection-actions"><button type="button" class="text-button" id="clear-selection" data-action="clear-selection" disabled>Clear</button><button type="button" class="danger-button" id="delete-selected" data-action="delete-selected" disabled>Delete selected</button></div></div><p class="staff-footnote">Changes are saved automatically. Admin accounts are protected.</p></section></div>`)
+  if (login.person.role === 'admin') app.innerHTML = shell('Control Dashboard', `<div class="stats-grid" id="stats"></div><div class="admin-layout"><section class="panel live-requests"><div class="panel-title"><h2>Live requests</h2><button class="emergency-button" data-action="emergency" id="emergency-button">Emergency alert</button></div><p class="help-text">Requests are assigned automatically. Choose a volunteer below to change an assignment before pickup.</p><div id="admin-request-list"></div></section><section class="panel staff-panel"><div class="panel-title"><div><p class="section-eyebrow">People &amp; access</p><h2>Team management</h2></div><div class="staff-actions"><button class="small-button bulk-button" id="bulk-add-person" data-action="bulk">Bulk Add</button><button class="small-button" id="add-person" data-action="add">+ Add</button></div></div><p class="staff-description">Your team directory. Add people, manage availability and remove access. Tap a name to see its passcode. Capacity sets how many active requests a volunteer can take at once.</p><div id="team-summary" class="team-summary"></div><div class="staff-filters"><label><span class="sr-only">Search team members</span><input id="staff-search" type="search" placeholder="Search by name…" autocomplete="off" /></label><label><span class="sr-only">Filter by role</span><select id="staff-role-filter"><option value="all">All roles</option><option value="volunteer">MC Volunteers</option><option value="usher">Ushers</option></select></label></div><div class="staff-list-heading"><label class="select-shown"><input type="checkbox" id="staff-select-all" aria-label="Select all shown team members" /><span>Select shown</span></label><span id="staff-count"></span></div><div id="staff-list"></div><div class="staff-selection"><p id="selection-summary" role="status">Select people to manage access.</p><div class="selection-actions"><button type="button" class="text-button" id="clear-selection" data-action="clear-selection" disabled>Clear</button><button type="button" class="danger-button" id="delete-selected" data-action="delete-selected" disabled>Delete selected</button></div></div><p class="staff-footnote">Changes are saved automatically. Admin accounts are protected.</p></section></div>`)
   else if (login.person.role === 'usher') {
     app.innerHTML = shell('Create request', `<div class="usher-layout"><form id="request-form" class="panel request-form"><h2>New movement request</h2><label>Team number<input name="team" required inputmode="numeric" maxlength="30" placeholder="Team number" /></label><label>Gender<select name="gender"><option>Male</option><option>Female</option></select></label><label>Request<select name="need"><option>Smoking</option><option>Bathroom</option><option>Prayer</option></select></label><div id="prayer-options" class="prayer-options" hidden><label class="checkbox-option"><input type="checkbox" name="needsWudhu" disabled />Needs Wudhu before prayer</label></div><p class="form-error" role="alert"></p><button class="primary-button" type="submit">Create request</button></form><section class="panel recent-panel"><h2>My recent requests</h2><div id="recent-requests" class="request-list"></div></section></div>`)
     app.querySelector('form')!.onsubmit = async (event) => {
@@ -188,7 +188,7 @@ const timeline = (item: Movement) => `<details class="request-timeline"><summary
 function update() {
   if (!login) return
   const next = JSON.stringify(db)
-  if (signature === next || (document.activeElement?.matches('.assign-select'))) return
+  if (signature === next || (document.activeElement?.matches('.assign-select, .capacity-select'))) return
   signature = next
   const expanded = [...app.querySelectorAll<HTMLElement>('[data-request-id]:has(details[open])')].map((el) => el.dataset.requestId)
   // Keep in step with the emergency notification text in the backend (src/notifications.js).
@@ -210,6 +210,10 @@ function shownStaff() {
     && (staffRole === 'all' || person.role === staffRole)
     && (!query || person.name.toLocaleLowerCase().includes(query)))
 }
+// The backend accepts 1–10; a volunteer without a setting takes one request at a time.
+function capacityOptions(current = 1) {
+  return Array.from({ length: 10 }, (_, index) => `<option value="${index + 1}" ${index + 1 === current ? 'selected' : ''}>${index + 1}</option>`).join('')
+}
 function renderStaff() {
   const people = db.people.filter((person) => person.role !== 'admin')
   for (const id of selectedPeople) if (!people.some((person) => person.id === id)) selectedPeople.delete(id)
@@ -218,7 +222,7 @@ function renderStaff() {
   app.querySelector('#staff-count')!.textContent = `${shown.length} of ${people.length} people`
   app.querySelector('#staff-list')!.innerHTML = shown.map((person) => {
     const initials = person.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toLocaleUpperCase()
-    return `<article class="staff-row" data-person-id="${esc(person.id)}"><input class="person-select" type="checkbox" data-person-select="${esc(person.id)}" aria-label="Select ${esc(person.name)}" ${selectedPeople.has(person.id) ? 'checked' : ''} /><span class="staff-avatar ${person.role}" aria-hidden="true">${esc(initials)}</span><div class="staff-identity"><b>${esc(person.name)}</b><span>${names[person.role]} · ${esc(person.gender)}</span></div><div class="staff-controls">${person.role === 'volunteer' ? `<button class="availability-button" data-action="availability" data-id="${esc(person.id)}" aria-pressed="${person.available}">${person.available ? 'Available' : 'Away'}</button>` : ''}<button class="delete-person" data-action="delete" data-id="${esc(person.id)}" aria-label="Delete ${esc(person.name)}">Delete</button></div></article>`
+    return `<article class="staff-row" data-person-id="${esc(person.id)}"><input class="person-select" type="checkbox" data-person-select="${esc(person.id)}" aria-label="Select ${esc(person.name)}" ${selectedPeople.has(person.id) ? 'checked' : ''} /><span class="staff-avatar ${person.role}" aria-hidden="true">${esc(initials)}</span><button type="button" class="staff-identity" data-action="passcode" data-id="${esc(person.id)}" title="Show passcode"><b>${esc(person.name)}</b><span>${names[person.role]} · ${esc(person.gender)}</span></button><div class="staff-controls">${person.role === 'volunteer' ? `<button class="availability-button" data-action="availability" data-id="${esc(person.id)}" aria-pressed="${person.available}">${person.available ? 'Available' : 'Away'}</button><label class="capacity-field" title="How many active requests this volunteer can take at once"><span>Capacity</span><select class="capacity-select" data-capacity="${esc(person.id)}" aria-label="Capacity for ${esc(person.name)}">${capacityOptions(person.capacity)}</select></label>` : ''}<button class="delete-person" data-action="delete" data-id="${esc(person.id)}" aria-label="Delete ${esc(person.name)}">Delete</button></div></article>`
   }).join('') || `<div class="empty-state"><p>${people.length ? 'No people match your search.' : 'Your team starts here.'}</p>${people.length ? '<button class="text-button" data-action="reset-filters">Clear filters</button>' : '<button class="small-button" data-action="add">Add your first team member</button>'}</div>`
   updateSelection()
 }
@@ -317,14 +321,19 @@ function bindCredentialControls(container: HTMLElement, people: CreatedPerson[])
     } catch { notice('Select the passcode to copy it manually.') }
   }
 }
-function showCreatedCredentials(form: HTMLFormElement, people: CreatedPerson[]) {
+function showCreatedCredentials(form: HTMLFormElement, people: CreatedPerson[], title = people.length === 1 ? 'Team member added' : 'Team members added', intro = 'Copy these passcodes and share them with your team before closing.') {
   const dialog = form.closest<HTMLDialogElement>('dialog')!
-  dialog.querySelector('h2')!.textContent = people.length === 1 ? 'Team member added' : 'Team members added'
-  form.innerHTML = `<p>Copy these passcodes and share them with your team before closing.</p>${credentialCards(people)}<div class="modal-actions"><button type="button" class="secondary-button" data-copy-passcodes>${people.length === 1 ? 'Copy passcode' : 'Copy passcodes'}</button><button type="button" class="modal-confirm" data-done>Done</button></div>`
+  dialog.querySelector('h2')!.textContent = title
+  form.innerHTML = `<p>${esc(intro)}</p>${credentialCards(people)}<div class="modal-actions"><button type="button" class="secondary-button" data-copy-passcodes>${people.length === 1 ? 'Copy passcode' : 'Copy passcodes'}</button><button type="button" class="modal-confirm" data-done>Done</button></div>`
   form.onsubmit = (event) => event.preventDefault()
   form.querySelector('[data-done]')!.addEventListener('click', () => dialog.close())
   bindCredentialControls(form, people)
   form.querySelector<HTMLButtonElement>('[data-done]')!.focus()
+}
+async function showPasscode(person: Person) {
+  const { passcode } = await api<{ passcode: string }>(`/api/people/${encodeURIComponent(person.id)}/passcode`)
+  const dialog = modal('Passcode', '')
+  showCreatedCredentials(dialog.querySelector('form')!, [{ ...person, passcode }], 'Passcode', 'Share this passcode only with this team member.')
 }
 function addPerson() {
   modal('Add team member', `<label>Name<input id="person-name" name="name" class="passcode-input" placeholder="Full name" required maxlength="100" /></label><label>Role<select id="person-role" name="role" class="passcode-input"><option value="volunteer">MC Volunteer</option><option value="usher">Usher</option></select></label><label>Gender<select id="person-gender" name="gender" class="passcode-input"><option>Male</option><option>Female</option></select></label><p class="help-text">A unique 4-digit passcode will be generated automatically.</p>`, 'Add', async (form) => {
@@ -362,6 +371,9 @@ function bulkAdd() {
   dialog.addEventListener('click', (e) => { const button = (e.target as HTMLElement).closest('.remove-row'); if (button && dialog.querySelectorAll('.bulk-person').length > 1) button.closest('.bulk-person')!.remove() })
 }
 app.addEventListener('click', async (event) => {
+  // The avatar stands for the name beside it, so tapping either one shows the passcode.
+  const avatar = (event.target as HTMLElement).closest('.staff-avatar')
+  if (avatar) { avatar.parentElement?.querySelector<HTMLButtonElement>('[data-action=passcode]')?.click(); return }
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]')
   if (!button || button.disabled || !login) return
   const action = button.dataset.action, id = button.dataset.id
@@ -375,6 +387,7 @@ app.addEventListener('click', async (event) => {
   if (action === 'cancel') { modal('Cancel request?', '<p>This movement request will be cancelled.</p>', 'Cancel request', async () => { await api(`/api/requests/${encodeURIComponent(id!)}`, 'PATCH', { status: 'cancelled' }); await sync(); notice('Request cancelled. The people involved have been notified.') }); return }
   button.disabled = true
   try {
+    if (action === 'passcode') { const person = db.people.find((p) => p.id === id); if (person) await showPasscode(person); return }
     if (action === 'logout') {
       const pushEndpoint = await deviceNotifications?.getEndpoint()
       await api('/api/logout', 'POST', { pushEndpoint })
@@ -405,6 +418,14 @@ app.addEventListener('change', async (event) => {
   }
   if (select.name === 'need' && select.closest('#request-form')) {
     updatePrayerOptions(select.closest<HTMLFormElement>('form')!)
+    return
+  }
+  if (select.dataset.capacity) {
+    const person = db.people.find((p) => p.id === select.dataset.capacity), capacity = Number(select.value)
+    select.disabled = true
+    try { await api(`/api/people/${encodeURIComponent(select.dataset.capacity)}`, 'PATCH', { capacity }); select.blur(); await sync(); notice(`${person?.name || 'Volunteer'} can now take up to ${capacity} ${capacity === 1 ? 'request' : 'requests'} at once.`) }
+    catch (error) { select.value = String(person?.capacity || 1); handleError(error) }
+    finally { select.disabled = false }
     return
   }
   if (!select.dataset.assign) return

@@ -1,6 +1,6 @@
 # ACPC 2026 Movement Control — frontend
 
-The TypeScript/Vite frontend for the ACPC movement system: Admin manages people and assignments, Ushers create movement requests, and MC Volunteers mark pickup and completion. It includes the ACPC intro, role login, generated passcode display, emergency alerts and mobile layouts.
+The TypeScript/Vite frontend for the ACPC movement system: Admin manages people and assignments, Ushers create movement requests, and MC Volunteers mark pickup and completion. It includes the ACPC intro, role login, generated passcode display, emergency alerts and mobile layouts. In Team management the admin taps a name to see that person's passcode again, and sets each volunteer's capacity: how many active requests they can be given automatically at once (1 by default, up to 10).
 
 ## Requirements and build
 

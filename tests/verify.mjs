@@ -306,6 +306,39 @@ try {
   }
   await admin.setViewportSize({ width: 1440, height: 900 })
   console.log('PASS staff search/filter, selection across filters, cancel and confirm bulk deletion, preserved survivors, revoked deleted credentials, mobile layout')
+  // Passcodes never travel with the shared state: the admin opens one by tapping a name or its avatar.
+  const maleRow = admin.locator('.staff-row').filter({ hasText: 'Test MC Male' })
+  await maleRow.locator('.staff-avatar').click()
+  await expect(admin.locator('dialog h2')).toHaveText('Passcode')
+  await expect(admin.locator('dialog .created-credential')).toContainText('Test MC Male')
+  await expect(admin.locator('dialog .generated-passcode')).toHaveValue('717171')
+  await admin.locator('dialog').getByRole('button', { name: 'Done', exact: true }).click()
+  await admin.locator('.staff-row').filter({ hasText: 'Test Usher' }).locator('[data-action=passcode]').click()
+  await expect(admin.locator('dialog .generated-passcode')).toHaveValue('818181')
+  await admin.locator('dialog').getByRole('button', { name: 'Done', exact: true }).click()
+  // A volunteer holds one active request until the admin raises the capacity; waiting requests then move at once.
+  const capacity = maleRow.getByLabel('Capacity for Test MC Male')
+  await expect(capacity).toHaveValue('1')
+  for (const team of ['51', '52']) {
+    await usher.locator('[name=team]').fill(team)
+    await usher.getByRole('button', { name: 'Create request', exact: true }).click()
+    await expect(admin.locator('.admin-request').filter({ hasText: `Team ${team}` })).toBeVisible({ timeout: 8000 })
+  }
+  const waiting = admin.locator('.admin-request').filter({ hasText: 'Team 52' })
+  await expect(admin.locator('.admin-request').filter({ hasText: 'Team 51' }).locator('select')).toHaveValue('male')
+  await expect(waiting.locator('.request-status')).toHaveText('pending')
+  await capacity.selectOption('2')
+  await expect(admin.locator('.notice-region')).toContainText('Test MC Male can now take up to 2 requests at once.')
+  await expect(waiting.locator('select')).toHaveValue('male', { timeout: 8000 })
+  await expect(volunteer.locator('.task-card')).toHaveCount(2, { timeout: 8000 })
+  await admin.reload()
+  await expect(admin.locator('.staff-row').filter({ hasText: 'Test MC Male' }).getByLabel('Capacity for Test MC Male')).toHaveValue('2')
+  for (const team of ['51', '52']) {
+    await admin.locator('.admin-request').filter({ hasText: `Team ${team}` }).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await admin.getByRole('button', { name: 'Cancel request', exact: true }).click()
+  }
+  await expect(volunteer.locator('.task-card')).toHaveCount(0, { timeout: 8000 })
+  console.log('PASS tapping a name or avatar shows its passcode; capacity holds extra requests until the admin raises it')
   await admin.screenshot({ path: path.join(artifacts, 'admin-desktop.png'), fullPage: true })
   await usher.screenshot({ path: path.join(artifacts, 'usher-mobile.png'), fullPage: true })
   for (const page of [admin, usher, volunteer]) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))

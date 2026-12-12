@@ -1,18 +1,21 @@
 /* A fixed credit line; pages reserve its height so it never covers a control. */
-:root { --credit-height: calc(32px + env(safe-area-inset-bottom)); }
+:root { --credit-height: calc(48px + env(safe-area-inset-bottom)); }
 .developed-by {
   position: fixed;
   z-index: 50;
   inset: auto 0 0;
   height: var(--credit-height);
-  padding: 0 12px env(safe-area-inset-bottom);
+  /* The extra bottom space lifts the line clear of the screen edge and browser bars. */
+  padding: 0 12px calc(8px + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  background: #080c14;
-  color: #9ba7b7;
-  font: 500 12px/1 Montserrat, system-ui, sans-serif;
+  gap: 8px;
+  background: linear-gradient(180deg, #121a28, #080c14);
+  box-shadow: 0 -10px 26px #00000080;
+  color: #e2e8f0;
+  font: 600 13px/1 Montserrat, system-ui, sans-serif;
+  letter-spacing: .02em;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -20,12 +23,27 @@
   content: '';
   position: absolute;
   inset: 0 0 auto;
-  height: 1px;
-  background: linear-gradient(90deg, #202735, #f2c46d 50%, #202735);
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #f2c46d 50%, transparent);
 }
-.developed-by strong { color: #f2c46d; font-size: 13px; font-weight: 700; }
+.developed-by strong {
+  padding: 6px 13px;
+  border: 1px solid #f2c46d8c;
+  border-radius: 999px;
+  background: #f2c46d1f;
+  color: #ffd27a;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: .03em;
+}
 .dashboard-shell { padding-bottom: var(--credit-height); }
 .notice-region { bottom: calc(var(--credit-height) + 12px); }
 @media (max-height: 620px) {
   .intro .login-preview { padding-bottom: calc(var(--credit-height) + 8px); }
+}
+/* Landscape phones keep the line readable without giving up much height. */
+@media (max-height: 500px) {
+  :root { --credit-height: calc(40px + env(safe-area-inset-bottom)); }
+  .developed-by { padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+  .developed-by strong { padding: 5px 11px; font-size: 13px; }
 }
